@@ -76,6 +76,11 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
     kind: "new",
+    text: "Dados da empresa: em Configurações, o administrador cadastra e edita nome, razão social, CNPJ ou CPF, telefone, e-mail, site e endereço da empresa. O nome da empresa agora aparece no topo do app para toda a equipe.",
+    adminOnly: true,
+  },
+  {
+    kind: "new",
     text: "Catálogo: cadastre seus produtos com nome, preço, descrição e até 10 fotos, e encontre qualquer um pela busca. Fica no menu, em Vendas e marketing.",
   },
   {
