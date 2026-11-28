@@ -74,6 +74,10 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
  */
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
+  {
+    kind: "fixed",
+    text: "Setor com rodízio: o cliente novo não aparece mais por um instante em Pendentes antes de ir para as conversas abertas do atendente da vez, e o som de conversa nova só toca para quem recebeu.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [

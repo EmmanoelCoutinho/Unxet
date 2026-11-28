@@ -22,6 +22,17 @@ import { isVideoFile } from "../lib/videoFile";
 // Quanto tempo esperar a conversa nova aparecer na lista para tocar o som
 const NEW_CONVERSATION_SOUND_WINDOW_MS = 10000;
 
+// Conversa aguardando o rodízio fica fora de "Pendentes" no máximo por este
+// tempo: se a distribuição travar, ela aparece na fila e ninguém perde o cliente
+const DISTRIBUTION_GRACE_MS = 30000;
+
+// Chegou a um setor com rodízio e o atendente da vez ainda não foi escolhido
+// (com o bot conduzindo, ela fica na aba do bot)
+const awaitingDistributionOf = (row: any) =>
+  row?.distribution_pending === true &&
+  row?.in_bot_flow !== true &&
+  row?.status === "pending";
+
 type UseConversationsOptions = {
   status?: string;
   channel?: string;
@@ -286,6 +297,7 @@ export function useConversations(options: UseConversationsOptions = {}) {
           department_id,
           assigned_user_id,
           in_bot_flow,
+          distribution_pending,
           sla_breached_at,
           first_unanswered_inbound_at,
           contacts:contact_id (*),
@@ -452,6 +464,7 @@ export function useConversations(options: UseConversationsOptions = {}) {
               assignedTo: row.assigned_user_id ?? undefined,
               isParticipant: participantConversationIdsRef.current.has(row.id),
               inBotFlow: row.in_bot_flow === true,
+              awaitingDistribution: awaitingDistributionOf(row),
               slaBreached: isSlaBreached(row),
             };
           }) ?? [];
@@ -490,7 +503,15 @@ export function useConversations(options: UseConversationsOptions = {}) {
         if (fetchSeq !== fetchSeqRef.current) return;
 
         newConversationSoundsRef.current.forEach((arrivedAt, conversationId) => {
-          if (mapped.some((c) => c.id === conversationId && c.unreadCount > 0)) {
+          // Aguardando o rodízio: o som espera saber para quem ela vai
+          if (
+            mapped.some(
+              (c) =>
+                c.id === conversationId &&
+                c.unreadCount > 0 &&
+                !c.awaitingDistribution,
+            )
+          ) {
             playMessageSound();
             newConversationSoundsRef.current.delete(conversationId);
           } else if (Date.now() - arrivedAt > NEW_CONVERSATION_SOUND_WINDOW_MS) {
@@ -682,6 +703,10 @@ export function useConversations(options: UseConversationsOptions = {}) {
                 departmentId: nextDept ?? old.departmentId,
                 assignedTo: nextRow?.assigned_user_id ?? undefined,
                 inBotFlow,
+                awaitingDistribution:
+                  nextRow && "distribution_pending" in nextRow
+                    ? awaitingDistributionOf(nextRow)
+                    : old.awaitingDistribution,
                 unreadCount: inBotFlow ? 0 : old.unreadCount,
                 slaBreached: isSlaBreached(nextRow ?? {}),
                 lastTimestamp:
@@ -787,7 +812,11 @@ export function useConversations(options: UseConversationsOptions = {}) {
             const known = conversationsRef.current.find((c) => c.id === msg.conversation_id);
             if (!known) {
               newConversationSoundsRef.current.set(msg.conversation_id, Date.now());
-            } else if (!known.inBotFlow && !isAssignedToOther(known, authUser.id)) {
+            } else if (
+              !known.inBotFlow &&
+              !known.awaitingDistribution &&
+              !isAssignedToOther(known, authUser.id)
+            ) {
               playMessageSound();
             }
           }
@@ -955,27 +984,75 @@ export function useConversations(options: UseConversationsOptions = {}) {
       document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [activeConversationIds, markAsRead]);
 
-  const totalUnreadCount = useMemo(() => {
-    return conversations.reduce(
-      (sum, conv) => sum + (conv.unreadCount || 0),
-      0,
+  // Desde quando cada conversa está aguardando o rodízio neste aparelho.
+  // Passado o prazo, ela volta a contar como pendente comum.
+  const awaitingSinceRef = useRef(new Map<string, number>());
+  const [graceTick, setGraceTick] = useState(0);
+
+  const visibleConversations = useMemo(() => {
+    const now = Date.now();
+    const since = awaitingSinceRef.current;
+    const awaitingIds = new Set<string>();
+    const result = conversations.map((c) => {
+      if (!c.awaitingDistribution) return c;
+      awaitingIds.add(c.id);
+      const first = since.get(c.id) ?? now;
+      since.set(c.id, first);
+      return now - first >= DISTRIBUTION_GRACE_MS
+        ? { ...c, awaitingDistribution: false }
+        : c;
+    });
+    for (const id of Array.from(since.keys())) {
+      if (!awaitingIds.has(id)) since.delete(id);
+    }
+    return result;
+    // graceTick: reavalia quando o prazo de alguma conversa vence
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversations, graceTick]);
+
+  useEffect(() => {
+    const now = Date.now();
+    let nextExpiry = Infinity;
+    visibleConversations.forEach((c) => {
+      if (!c.awaitingDistribution) return;
+      const first = awaitingSinceRef.current.get(c.id);
+      if (first !== undefined) {
+        nextExpiry = Math.min(nextExpiry, first + DISTRIBUTION_GRACE_MS);
+      }
+    });
+    if (nextExpiry === Infinity) return;
+    const timer = setTimeout(
+      () => setGraceTick((t) => t + 1),
+      Math.max(0, nextExpiry - now) + 50,
     );
-  }, [conversations]);
+    return () => clearTimeout(timer);
+  }, [visibleConversations]);
+
+  const totalUnreadCount = useMemo(() => {
+    return visibleConversations
+      .filter((conv) => !conv.awaitingDistribution)
+      .reduce((sum, conv) => sum + (conv.unreadCount || 0), 0);
+  }, [visibleConversations]);
 
   const totalUnreadOpen = useMemo(() => {
-    return conversations
+    return visibleConversations
       .filter((conv) => conv.status === "open")
       .reduce((sum, conv) => sum + (conv.unreadCount || 0), 0);
-  }, [conversations]);
+  }, [visibleConversations]);
 
   const totalUnreadPending = useMemo(() => {
-    return conversations
-      .filter((conv) => conv.status === "pending" && !conv.inBotFlow)
+    return visibleConversations
+      .filter(
+        (conv) =>
+          conv.status === "pending" &&
+          !conv.inBotFlow &&
+          !conv.awaitingDistribution,
+      )
       .reduce((sum, conv) => sum + (conv.unreadCount || 0), 0);
-  }, [conversations]);
+  }, [visibleConversations]);
 
   return {
-    conversations,
+    conversations: visibleConversations,
     loading,
     refreshing,
     error,
