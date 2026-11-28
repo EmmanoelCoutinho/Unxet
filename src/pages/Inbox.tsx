@@ -139,7 +139,10 @@ export const Inbox: React.FC = () => {
   const pendingConversations = useMemo(() => {
     return filtered.filter(
       (conversation) =>
-        conversation.status === "pending" && !conversation.inBotFlow,
+        conversation.status === "pending" &&
+        !conversation.inBotFlow &&
+        // Rodízio escolhendo o atendente: vai direto para "Abertas" dele
+        !conversation.awaitingDistribution,
     );
   }, [filtered]);
 
