@@ -266,3 +266,48 @@ export const verifyReportExport = async (clinicId: string, code: string) => {
   const rows = (data ?? []) as ReportExport[];
   return rows[0] ?? null;
 };
+
+export type InternalChatActivity = { today: number; yesterdaySoFar: number };
+
+/** Mensagens do chat da equipe hoje e ontem até o mesmo horário (toda a empresa). */
+export const fetchInternalChatActivity = async (
+  clinicId: string,
+): Promise<InternalChatActivity> => {
+  const timeZone = browserTimeZone();
+  const { data, error } = await supabase.rpc("internal_chat_activity_today", {
+    p_clinic_id: clinicId,
+    ...(timeZone ? { p_timezone: timeZone } : {}),
+  });
+  if (error) throw toError(error, "Falha ao carregar o chat da equipe.");
+  const raw = (data ?? {}) as Record<string, unknown>;
+  return { today: num(raw.today), yesterdaySoFar: num(raw.yesterdaySoFar) };
+};
+
+export type AiActivity =
+  | { enabled: false }
+  | {
+      enabled: true;
+      limit: number | null;
+      monthReplies: number;
+      today: number;
+      yesterdaySoFar: number;
+    };
+
+/** Respostas do Assistente com IA hoje e o consumo do mês (null se a empresa não usa). */
+export const fetchAiActivity = async (clinicId: string): Promise<AiActivity> => {
+  const timeZone = browserTimeZone();
+  const { data, error } = await supabase.rpc("clinic_ai_activity_today", {
+    p_clinic_id: clinicId,
+    ...(timeZone ? { p_timezone: timeZone } : {}),
+  });
+  if (error) throw toError(error, "Falha ao carregar o Assistente com IA.");
+  const raw = (data ?? {}) as Record<string, unknown>;
+  if (raw.enabled !== true) return { enabled: false };
+  return {
+    enabled: true,
+    limit: raw.limit === null || raw.limit === undefined ? null : num(raw.limit),
+    monthReplies: num(raw.monthReplies),
+    today: num(raw.today),
+    yesterdaySoFar: num(raw.yesterdaySoFar),
+  };
+};

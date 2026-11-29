@@ -86,6 +86,14 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     kind: "new",
     text: "Chat da equipe com arquivos, fotos, áudios e figurinhas: envie pelo clipe, arraste o arquivo para a conversa ou cole uma imagem copiada. Para mandar áudio, clique no microfone com o campo de mensagem vazio. As figurinhas são as mesmas favoritas que você usa com os clientes.",
   },
+  {
+    kind: "new",
+    text: "Painel: novo número \"Mensagens no chat da equipe\" em Hoje, com quantas mensagens a equipe trocou no chat interno desde a meia-noite, comparado com ontem até o mesmo horário.",
+  },
+  {
+    kind: "new",
+    text: "Painel: para quem usa o Assistente com IA, uma seção nova mostra quantas respostas a IA deu hoje, quantas já foram usadas no mês e quantas ainda restam do limite.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [

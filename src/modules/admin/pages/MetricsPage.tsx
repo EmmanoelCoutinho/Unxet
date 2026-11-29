@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import { adminSupabase } from "../lib/adminSupabaseClient";
+import { AI_COST_MODEL, aiCostUsd, formatUsd } from "../../../lib/aiPricing";
 
 type Counter = { total: number; period: number };
 
@@ -85,6 +86,44 @@ type OnlineUsers = {
   }>;
 };
 
+type InternalChatMetrics = {
+  days: number;
+  total: number;
+  period: number;
+  clinics_using: number;
+  per_clinic: Array<{
+    clinic_id: string;
+    total: number;
+    period: number;
+    period_senders: number;
+  }>;
+};
+
+type ClinicMessages = {
+  clinic_id: string;
+  inbound: number;
+  outbound: number;
+  automated: number;
+};
+
+type AiMonthUsage = {
+  replies: number;
+  input_tokens: number;
+  output_tokens: number;
+};
+
+type AiUsage = {
+  month: string;
+  previous_month: string;
+  clinics: Array<{
+    id: string;
+    name: string;
+    limit: number | null;
+    current: AiMonthUsage;
+    previous: AiMonthUsage;
+  }>;
+};
+
 // Quem deu sinal de vida nos últimos 2 min (o app avisa a cada minuto)
 const ONLINE_WINDOW_SECONDS = 120;
 const ONLINE_REFRESH_MS = 30 * 1000;
@@ -134,6 +173,56 @@ const fetchMetrics = async (days: number) => {
   if (error) throw error;
   return data as PlatformMetrics;
 };
+
+const fetchInternalChat = async (days: number) => {
+  const { data, error } = await adminSupabase.rpc("platform_internal_chat_metrics", {
+    p_days: days,
+    p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  if (error) throw error;
+  return data as InternalChatMetrics;
+};
+
+const fetchMessagesByClinic = async (days: number) => {
+  const { data, error } = await adminSupabase.rpc("platform_messages_by_clinic", {
+    p_days: days,
+    p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  if (error) throw error;
+  return (data ?? []) as ClinicMessages[];
+};
+
+const fetchAiUsage = async () => {
+  const { data, error } = await adminSupabase.rpc("platform_ai_usage");
+  if (error) throw error;
+  return data as AiUsage;
+};
+
+const monthCost = (usage: AiMonthUsage) =>
+  aiCostUsd(Number(usage.input_tokens), Number(usage.output_tokens));
+
+// "2026-11-01" -> "novembro"
+const monthName = (yyyyMmDd: string) => {
+  const [y, m] = yyyyMmDd.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long" });
+};
+
+const compactNumber = new Intl.NumberFormat("pt-BR", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+// Dica da coluna "Enviadas": quantas saíram de bot e automações
+const sentTitle = (row: ClinicMessages | undefined) =>
+  row && row.outbound > 0
+    ? `${fmt(row.automated)} automáticas (${percent(row.automated, row.outbound)})`
+    : "Nenhuma mensagem enviada no período";
+
+// Dica da coluna "Chat equipe" na tabela de empresas
+const chatTitle = (row: InternalChatMetrics["per_clinic"][number] | undefined) =>
+  row
+    ? `${fmt(row.total)} no total · ${plural(row.period_senders, "pessoa escreveu", "pessoas escreveram")} no período`
+    : "Sem mensagens no chat da equipe";
 
 const fetchOnlineUsers = async () => {
   const { data, error } = await adminSupabase.rpc("platform_online_users", {
@@ -232,34 +321,59 @@ const BarList = ({
   );
 };
 
-const DailyMessagesChart = ({ rows }: { rows: PlatformMetrics["daily"] }) => {
-  const totals = rows.map((row) => row.inbound + row.outbound);
-  const max = Math.max(1, ...totals);
-  const labelEvery = Math.ceil(rows.length / 8);
+// Cores das barras: recebidas (cliente) e enviadas (empresa)
+const INBOUND_BAR = "bg-[#0A84FF]";
+const OUTBOUND_BAR = "bg-[#003366]";
 
-  if (totals.every((total) => total === 0)) {
+const DailyMessagesChart = ({ rows }: { rows: PlatformMetrics["daily"] }) => {
+  const max = Math.max(1, ...rows.flatMap((row) => [row.inbound, row.outbound]));
+  const labelEvery = Math.ceil(rows.length / 8);
+  const busiest = rows.reduce<PlatformMetrics["daily"][number] | null>(
+    (best, row) =>
+      !best || row.inbound + row.outbound > best.inbound + best.outbound
+        ? row
+        : best,
+    null,
+  );
+
+  if (rows.every((row) => row.inbound + row.outbound === 0)) {
     return <p className="text-sm text-slate-500">Sem mensagens no período.</p>;
   }
 
+  const barHeight = (value: number) =>
+    `${value > 0 ? Math.max(3, (value / max) * 100) : 0}%`;
+
   return (
     <div>
-      <div className="flex h-40 items-end gap-px sm:gap-0.5">
-        {rows.map((row, index) => (
+      <div className="mb-3 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+        <span className="inline-flex items-center gap-1.5">
+          <span className={`h-2.5 w-2.5 rounded-sm ${INBOUND_BAR}`} />
+          Recebidas
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className={`h-2.5 w-2.5 rounded-sm ${OUTBOUND_BAR}`} />
+          Enviadas
+        </span>
+      </div>
+      <div className="flex h-44 items-end gap-0.5 sm:gap-1">
+        {rows.map((row) => (
           <div
             key={row.day}
-            className="group flex h-full flex-1 flex-col justify-end"
-            title={`${formatDay(row.day)}: ${fmt(totals[index])} mensagens (${fmt(row.inbound)} recebidas, ${fmt(row.outbound)} enviadas)`}
+            className="group flex h-full flex-1 items-end justify-center gap-px rounded-sm hover:bg-slate-50"
+            title={`${formatDay(row.day)}: ${fmt(row.inbound)} recebidas e ${fmt(row.outbound)} enviadas`}
           >
             <div
-              className="w-full rounded-t bg-[#003366] transition-all duration-500 group-hover:bg-[#0A84FF]"
-              style={{
-                height: `${totals[index] > 0 ? Math.max(3, (totals[index] / max) * 100) : 0}%`,
-              }}
+              className={`w-1/2 max-w-3 rounded-t ${INBOUND_BAR} transition-all duration-500`}
+              style={{ height: barHeight(row.inbound) }}
+            />
+            <div
+              className={`w-1/2 max-w-3 rounded-t ${OUTBOUND_BAR} transition-all duration-500`}
+              style={{ height: barHeight(row.outbound) }}
             />
           </div>
         ))}
       </div>
-      <div className="mt-1 flex gap-px border-t border-slate-200 pt-1 sm:gap-0.5">
+      <div className="mt-1 flex gap-0.5 border-t border-slate-200 pt-1 sm:gap-1">
         {rows.map((row, index) => (
           <span
             key={row.day}
@@ -269,11 +383,274 @@ const DailyMessagesChart = ({ rows }: { rows: PlatformMetrics["daily"] }) => {
           </span>
         ))}
       </div>
-      <p className="mt-2 text-xs text-slate-500">
-        Maior dia: {fmt(max)} mensagens. Passe o mouse sobre uma barra para ver
-        o detalhe.
-      </p>
+      {busiest ? (
+        <p className="mt-2 text-xs text-slate-500">
+          Dia mais movimentado: {formatDay(busiest.day)}, com{" "}
+          {fmt(busiest.inbound)} recebidas e {fmt(busiest.outbound)} enviadas.
+          Passe o mouse sobre um dia para ver o detalhe.
+        </p>
+      ) : null}
     </div>
+  );
+};
+
+// Empresas com alguém online; clicar mostra quem
+const OnlineByClinic = ({ data }: { data: OnlineUsers }) => {
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+
+  if (data.users.length === 0) {
+    return <p className="text-sm text-slate-500">Ninguém online agora.</p>;
+  }
+
+  const usersByClinic = new Map<string, OnlineUsers["users"]>();
+  data.users.forEach((user) => {
+    const list = usersByClinic.get(user.clinic_id) ?? [];
+    list.push(user);
+    usersByClinic.set(user.clinic_id, list);
+  });
+
+  // Mais gente online primeiro
+  const clinics = Array.from(usersByClinic.entries())
+    .map(([id, users]) => ({
+      id,
+      name:
+        data.per_clinic.find((clinic) => clinic.id === id)?.name ??
+        users[0]?.clinic_name ??
+        "Empresa",
+      users: [...users].sort((a, b) =>
+        (a.name || "").localeCompare(b.name || "", "pt-BR"),
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        b.users.length - a.users.length || a.name.localeCompare(b.name, "pt-BR"),
+    );
+
+  const toggle = (id: string) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-sm">
+      {clinics.map((clinic) => {
+        const expanded = open.has(clinic.id);
+        const admins = clinic.users.filter((user) => user.role === "admin").length;
+        return (
+          <li key={clinic.id}>
+            <button
+              type="button"
+              onClick={() => toggle(clinic.id)}
+              aria-expanded={expanded}
+              className="flex w-full items-center gap-2 py-2 text-left hover:bg-slate-50"
+            >
+              <ChevronRight
+                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-90" : ""}`}
+              />
+              <span className="min-w-0 flex-1 truncate font-medium text-slate-800">
+                {clinic.name}
+              </span>
+              <span className="shrink-0 text-xs text-slate-500">
+                {admins > 0 ? `${plural(admins, "admin", "admins")} · ` : ""}
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {plural(clinic.users.length, "online", "online")}
+              </span>
+            </button>
+            {expanded ? (
+              <ul className="mb-2 ml-6 space-y-1 border-l border-slate-200 pl-3">
+                {clinic.users.map((user) => (
+                  <li
+                    key={`${user.user_id}-${user.clinic_id}`}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+                      <span className="truncate text-slate-800">
+                        {user.name || "Sem nome"}
+                      </span>
+                      <span className="shrink-0 text-xs text-slate-500">
+                        {user.role === "admin" ? "admin" : "atendente"}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-slate-400">
+                      visto às{" "}
+                      {new Date(user.last_seen_at).toLocaleTimeString("pt-BR", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+const TeamChatAndAi = ({
+  days,
+  periodLabel,
+}: {
+  days: number;
+  periodLabel: string;
+}) => {
+  const chat = useQuery({
+    queryKey: ["platform-internal-chat", days],
+    queryFn: () => fetchInternalChat(days),
+    placeholderData: (previous) => previous,
+  });
+  const ai = useQuery({ queryKey: ["platform-ai-usage"], queryFn: fetchAiUsage });
+
+  const aiClinics = ai.data?.clinics ?? [];
+  const totals = aiClinics.reduce(
+    (sum, clinic) => ({
+      replies: sum.replies + Number(clinic.current.replies),
+      cost: sum.cost + monthCost(clinic.current),
+      previousReplies: sum.previousReplies + Number(clinic.previous.replies),
+      previousCost: sum.previousCost + monthCost(clinic.previous),
+    }),
+    { replies: 0, cost: 0, previousReplies: 0, previousCost: 0 },
+  );
+  const usingAi = aiClinics.filter((clinic) => clinic.current.replies > 0).length;
+  const month = ai.data ? monthName(ai.data.month) : "mês";
+  const previousMonth = ai.data ? monthName(ai.data.previous_month) : "mês anterior";
+  // Maior custo do mês primeiro
+  const rows = [...aiClinics].sort(
+    (a, b) => monthCost(b.current) - monthCost(a.current) || a.name.localeCompare(b.name, "pt-BR"),
+  );
+
+  return (
+    <Section
+      title="Chat da equipe e Assistente com IA"
+      subtitle={`Chat da equipe nos ${periodLabel}; IA por mês, que é como o limite de cada empresa é contado.`}
+    >
+      {chat.error || ai.error ? (
+        <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {chat.error ? "Não foi possível carregar o chat da equipe. " : ""}
+          {ai.error ? "Não foi possível carregar o uso da IA." : ""}
+        </div>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <StatCard
+          label="Mensagens no chat da equipe"
+          value={chat.data ? fmt(chat.data.period) : "–"}
+          hint={
+            chat.data
+              ? `nos ${periodLabel} · ${plural(chat.data.clinics_using, "empresa usando", "empresas usando")} · ${fmt(chat.data.total)} no total`
+              : undefined
+          }
+        />
+        <StatCard
+          label={`Respostas da IA em ${month}`}
+          value={ai.data ? fmt(totals.replies) : "–"}
+          hint={
+            ai.data
+              ? `${plural(usingAi, "empresa", "empresas")} · ${fmt(totals.previousReplies)} em ${previousMonth}`
+              : undefined
+          }
+        />
+        <StatCard
+          label={`Custo estimado da IA em ${month}`}
+          value={ai.data ? formatUsd(totals.cost) : "–"}
+          hint={ai.data ? `${formatUsd(totals.previousCost)} em ${previousMonth}` : undefined}
+        />
+        <StatCard
+          label="Custo médio por resposta"
+          value={
+            ai.data && totals.replies > 0
+              ? formatUsd(totals.cost / totals.replies)
+              : "–"
+          }
+          hint={`Preços do ${AI_COST_MODEL}, entrada pelo preço cheio (o cache sai mais barato)`}
+        />
+      </div>
+
+      <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+        <table className="w-full min-w-[760px] text-left text-sm">
+          <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-4 py-3 font-medium">Empresa (IA)</th>
+              <th className="px-4 py-3 text-right font-medium">Respostas em {month}</th>
+              <th className="px-4 py-3 text-right font-medium">Tokens (entrada / saída)</th>
+              <th className="px-4 py-3 text-right font-medium">Custo em {month}</th>
+              <th className="px-4 py-3 text-right font-medium">Custo em {previousMonth}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {ai.isLoading ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-6">
+                  <div className="h-6 animate-pulse rounded bg-slate-100" />
+                </td>
+              </tr>
+            ) : rows.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                  Nenhuma empresa com o Assistente com IA.
+                </td>
+              </tr>
+            ) : (
+              rows.map((clinic) => {
+                const used = Number(clinic.current.replies);
+                const limit = clinic.limit;
+                const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : null;
+                return (
+                  <tr key={clinic.id}>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-800">{clinic.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {limit ? `Limite de ${fmt(limit)} por mês` : "Adicional desligado"}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums text-slate-700">
+                      {fmt(used)}
+                      {pct !== null ? (
+                        <div className="ml-auto mt-1 h-1.5 w-28 rounded-full bg-slate-100">
+                          <div
+                            className={`h-1.5 rounded-full ${pct >= 100 ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-[#003366]"}`}
+                            style={{ width: `${pct}%` }}
+                            title={`${pct}% do limite`}
+                          />
+                        </div>
+                      ) : null}
+                    </td>
+                    <td
+                      className="px-4 py-3 text-right tabular-nums text-slate-600"
+                      title={`${fmt(clinic.current.input_tokens)} de entrada e ${fmt(clinic.current.output_tokens)} de saída`}
+                    >
+                      {compactNumber.format(Number(clinic.current.input_tokens))} /{" "}
+                      {compactNumber.format(Number(clinic.current.output_tokens))}
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium tabular-nums text-slate-800">
+                      {formatUsd(monthCost(clinic.current))}
+                      {used > 0 ? (
+                        <p className="text-xs font-normal text-slate-500">
+                          {formatUsd(monthCost(clinic.current) / used)} por resposta
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums text-slate-600">
+                      {formatUsd(monthCost(clinic.previous))}
+                      <p className="text-xs text-slate-500">
+                        {plural(Number(clinic.previous.replies), "resposta", "respostas")}
+                      </p>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Section>
   );
 };
 
@@ -310,32 +687,8 @@ const OnlineNow = () => {
             hint={`${plural(data.agents, "atendente", "atendentes")}, ${plural(data.admins, "admin", "admins")} · em ${plural(data.clinics, "empresa", "empresas")}`}
           />
           <div className="md:col-span-2">
-            <Panel title="Quem está online">
-              {data.users.length === 0 ? (
-                <p className="text-sm text-slate-500">Ninguém online agora.</p>
-              ) : (
-                <ul className="max-h-48 divide-y divide-slate-100 overflow-y-auto text-sm">
-                  {data.users.map((user) => (
-                    <li
-                      key={`${user.user_id}-${user.clinic_id}`}
-                      className="flex items-center justify-between gap-3 py-1.5"
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                        <span className="truncate font-medium text-slate-800">
-                          {user.name || "Sem nome"}
-                        </span>
-                        <span className="shrink-0 text-xs text-slate-500">
-                          {user.role === "admin" ? "admin" : "atendente"}
-                        </span>
-                      </span>
-                      <span className="truncate text-xs text-slate-500">
-                        {user.clinic_name}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+            <Panel title="Quem está online, por empresa">
+              <OnlineByClinic data={data} />
             </Panel>
           </div>
         </div>
@@ -352,7 +705,24 @@ export const MetricsPage: React.FC = () => {
     placeholderData: (previous) => previous,
   });
 
+  const queryClient = useQueryClient();
   const periodLabel = `últimos ${days} dias`;
+  const internalChat = useQuery({
+    queryKey: ["platform-internal-chat", days],
+    queryFn: () => fetchInternalChat(days),
+    placeholderData: (previous) => previous,
+  });
+  const messagesByClinic = useQuery({
+    queryKey: ["platform-messages-by-clinic", days],
+    queryFn: () => fetchMessagesByClinic(days),
+    placeholderData: (previous) => previous,
+  });
+  const directionByClinic = new Map(
+    (messagesByClinic.data ?? []).map((row) => [row.clinic_id, row]),
+  );
+  const chatByClinic = new Map(
+    (internalChat.data?.per_clinic ?? []).map((row) => [row.clinic_id, row]),
+  );
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-8">
@@ -383,7 +753,12 @@ export const MetricsPage: React.FC = () => {
           ))}
           <button
             type="button"
-            onClick={() => refetch()}
+            onClick={() => {
+              refetch();
+              void queryClient.invalidateQueries({ queryKey: ["platform-internal-chat"] });
+              void queryClient.invalidateQueries({ queryKey: ["platform-ai-usage"] });
+              void queryClient.invalidateQueries({ queryKey: ["platform-messages-by-clinic"] });
+            }}
             disabled={isFetching}
             aria-label="Atualizar"
             className="rounded-full p-1.5 text-slate-600 hover:bg-slate-200 disabled:opacity-50"
@@ -486,6 +861,8 @@ export const MetricsPage: React.FC = () => {
             </div>
           </Section>
 
+          <TeamChatAndAi days={days} periodLabel={periodLabel} />
+
           <Section
             title="Mensagens por dia"
             subtitle={`${fmt(data.messages.period_inbound)} recebidas e ${fmt(data.messages.period_outbound)} enviadas nos ${periodLabel}.`}
@@ -547,7 +924,7 @@ export const MetricsPage: React.FC = () => {
             subtitle={`Ordenadas pelo volume de mensagens nos ${periodLabel}. Empresa sem mensagens no período pode precisar de atenção.`}
           >
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-              <table className="w-full min-w-[720px] text-left text-sm">
+              <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-4 py-3 font-medium">Empresa</th>
@@ -562,7 +939,13 @@ export const MetricsPage: React.FC = () => {
                       Conversas ({days}d)
                     </th>
                     <th className="px-4 py-3 text-right font-medium">
-                      Mensagens ({days}d)
+                      Recebidas ({days}d)
+                    </th>
+                    <th className="px-4 py-3 text-right font-medium">
+                      Enviadas ({days}d)
+                    </th>
+                    <th className="px-4 py-3 text-right font-medium">
+                      Chat equipe ({days}d)
                     </th>
                     <th className="px-4 py-3 font-medium">Última mensagem</th>
                   </tr>
@@ -593,9 +976,27 @@ export const MetricsPage: React.FC = () => {
                       </td>
                       <td
                         className="px-4 py-3 text-right tabular-nums text-slate-600"
-                        title={`${fmt(clinic.messages)} no total`}
+                        title={`${fmt(clinic.period_messages)} mensagens no período · ${fmt(clinic.messages)} no total`}
                       >
-                        {fmt(clinic.period_messages)}
+                        {messagesByClinic.data
+                          ? fmt(directionByClinic.get(clinic.id)?.inbound ?? 0)
+                          : "–"}
+                      </td>
+                      <td
+                        className="px-4 py-3 text-right tabular-nums text-slate-600"
+                        title={sentTitle(directionByClinic.get(clinic.id))}
+                      >
+                        {messagesByClinic.data
+                          ? fmt(directionByClinic.get(clinic.id)?.outbound ?? 0)
+                          : "–"}
+                      </td>
+                      <td
+                        className="px-4 py-3 text-right tabular-nums text-slate-600"
+                        title={chatTitle(chatByClinic.get(clinic.id))}
+                      >
+                        {internalChat.data
+                          ? fmt(chatByClinic.get(clinic.id)?.period ?? 0)
+                          : "–"}
                       </td>
                       <td className="px-4 py-3 text-slate-600">
                         {formatDate(clinic.last_message_at)}
