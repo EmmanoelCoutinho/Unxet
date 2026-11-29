@@ -547,7 +547,7 @@ export const ThreadView: React.FC<ThreadViewProps> = ({
               onPaste={handlePaste}
               rows={1}
               maxLength={INTERNAL_MESSAGE_MAX_LENGTH}
-              placeholder="Mensagem para a equipe..."
+              placeholder="Mensagem..."
               className={[
                 "min-w-0 flex-1 resize-none rounded-lg border border-gray-200 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[#0A84FF]",
                 dock
