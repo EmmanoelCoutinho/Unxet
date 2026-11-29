@@ -69,6 +69,10 @@ import {
 } from "../../lib/whatsappConnections";
 import { useWhatsappConnections } from "../../hooks/useWhatsappConnections";
 import { useFloatingChats } from "../../modules/floatingChats/FloatingChatsContext";
+import {
+  DOCK_MINIMIZED_WIDTH,
+  useInternalDock,
+} from "../../modules/internalChat/dock/dockStore";
 import { useConversationList } from "../../contexts/ConversationsContext";
 import { WindowControls, type WindowControlsProps } from "./WindowControls";
 import { isVideoFile } from "../../lib/videoFile";
@@ -314,6 +318,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 }) => {
   const navigate = useNavigate();
   const isFloating = variant === "floating";
+  // Tela cheia: a aba do chat da equipe fica no canto de baixo, por cima do
+  // campo de mensagem. O campo termina antes dela (aba + margem da tela).
+  const internalDock = useInternalDock();
+  const composerReserveRight =
+    !isFloating && internalDock.available && !internalDock.expanded
+      ? DOCK_MINIMIZED_WIDTH + 24
+      : 0;
   const { getDraft, setDraft } = useFloatingChats();
   const { authUser } = useAuth();
   const { clinicId, can, hasFeature } = useClinic();
@@ -2243,6 +2254,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           // Outra conversa: começa sem anexos na fila
           key={id}
           compact={isFloating}
+          reserveRight={composerReserveRight}
           captionsSupported={conversation.channel === "whatsapp"}
           onSend={handleSendMessage}
           allowContacts={conversation.channel === "whatsapp"}
