@@ -80,7 +80,7 @@ export const NEXT_RELEASE: ReleaseChange[] = [
   },
   {
     kind: "new",
-    text: "Chat da equipe sempre à mão: no computador, ele fica numa aba no canto de baixo da tela, com o número de mensagens não lidas. Clique para abrir a conversa sem sair da tela em que você está, com o canal Geral e as pessoas da equipe na lateral. Mensagem nova da equipe toca um som próprio, que dá para silenciar no botão de som da janela.",
+    text: "Chat da equipe sempre à mão: no computador, ele fica numa aba na borda direita da tela, com o número de mensagens não lidas. Clique para abrir a conversa no canto da tela, sem sair de onde você está, com o canal Geral e as pessoas da equipe na lateral. Mensagem nova da equipe toca um som próprio, que dá para silenciar no botão de som da janela.",
   },
   {
     kind: "new",
