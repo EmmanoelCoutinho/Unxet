@@ -212,7 +212,7 @@ export function InternalChatDock() {
       onClick={() => internalDock.open()}
       style={{ width: DOCK_TAB_WIDTH }}
       className={[
-        "pointer-events-auto fixed right-0 top-1/2 z-[36] flex -translate-y-1/2 animate-tab-in flex-col motion-reduce:animate-none items-center gap-2.5 rounded-l-xl border border-r-0 py-4 shadow-lg transition-colors",
+        "pointer-events-auto fixed right-0 top-1/2 z-[36] flex -translate-y-1/2 animate-tab-in flex-col motion-reduce:animate-none min-h-[220px] items-center justify-center gap-3 rounded-l-xl border border-r-0 py-5 shadow-lg transition-colors",
         unread > 0
           ? "border-[#0A84FF] bg-[#0A84FF] text-white hover:bg-[#0066d6]"
           : "border-gray-200 bg-white text-gray-800 hover:bg-gray-50",
@@ -225,7 +225,7 @@ export function InternalChatDock() {
       }
     >
       {unread > 0 && (
-        <span className="flex h-6 min-w-6 flex-shrink-0 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold leading-none text-[#0A84FF]">
+        <span className="flex h-6 min-w-6 flex-shrink-0 items-center justify-center rounded-full bg-white px-1 text-xs font-bold leading-none text-[#0A84FF]">
           {formatUnread(unread)}
         </span>
       )}

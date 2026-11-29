@@ -13,7 +13,7 @@ export type InternalDockState = {
 
 // Minimizada, a janela é uma aba em pé na borda direita; aberta, fica no
 // canto de baixo. As caixas de conversa de clientes ficam à esquerda das duas.
-export const DOCK_TAB_WIDTH = 44;
+export const DOCK_TAB_WIDTH = 34;
 export const DOCK_EXPANDED_WIDTH = 640;
 export const DOCK_GAP = 12;
 // Margem da fileira de caixas até a borda (right-4 da camada) e a folga
