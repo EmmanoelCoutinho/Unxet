@@ -96,7 +96,7 @@ const ExpandedDock: React.FC<{ threadId: string | null }> = ({ threadId }) => {
       id="internal-chat-dock"
       aria-label="Chat da equipe"
       style={{ width: DOCK_EXPANDED_WIDTH }}
-      className="pointer-events-auto flex h-[min(560px,calc(100dvh-5.5rem))] flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl"
+      className="pointer-events-auto flex h-[min(580px,calc(100dvh-5.5rem))] origin-bottom-right animate-chat-open flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl motion-reduce:animate-none"
     >
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-gray-200 bg-[#0A84FF] pl-3 pr-1 text-white">
         <MessagesSquareIcon className="h-4 w-4 flex-shrink-0" />
@@ -156,7 +156,7 @@ const ExpandedDock: React.FC<{ threadId: string | null }> = ({ threadId }) => {
 
         <aside
           aria-label="Equipe"
-          className="flex w-[232px] flex-shrink-0 flex-col border-l border-gray-200 bg-white"
+          className="flex w-[248px] flex-shrink-0 flex-col border-l border-gray-200 bg-white"
         >
           <div className="shrink-0 border-b border-gray-100 p-2">
             <input
@@ -212,7 +212,7 @@ export function InternalChatDock() {
       onClick={() => internalDock.open()}
       style={{ width: DOCK_TAB_WIDTH }}
       className={[
-        "pointer-events-auto fixed right-0 top-1/2 z-[36] flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-xl border border-r-0 py-3 shadow-lg transition-colors",
+        "pointer-events-auto fixed right-0 top-1/2 z-[36] flex -translate-y-1/2 animate-tab-in flex-col motion-reduce:animate-none items-center gap-2 rounded-l-xl border border-r-0 py-3 shadow-lg transition-colors",
         unread > 0
           ? "border-[#0A84FF] bg-[#0A84FF] text-white hover:bg-[#0066d6]"
           : "border-gray-200 bg-white text-gray-800 hover:bg-gray-50",
