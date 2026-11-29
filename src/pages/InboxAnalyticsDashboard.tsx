@@ -25,7 +25,9 @@ import {
 } from "../services/inboxAnalytics";
 import { TodayConversations } from "../components/dashboard/TodayConversations";
 import {
+  fetchAiActivity,
   fetchInternalChatActivity,
+  type AiActivity,
   fetchOperationalNow,
   type InternalChatActivity,
 } from "../modules/reports/api";
@@ -261,6 +263,64 @@ const ComparisonCard = ({
   );
 };
 
+const AiSection = ({ data }: { data: Extract<AiActivity, { enabled: true }> }) => {
+  const { limit, monthReplies } = data;
+  const pct = limit ? Math.min(100, Math.round((monthReplies / limit) * 100)) : null;
+  const remaining = limit ? Math.max(0, limit - monthReplies) : null;
+  const barClass =
+    pct === null ? "" : pct >= 100 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-[#0A84FF]";
+
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-lg font-semibold text-slate-700">Assistente com IA</h2>
+        <p className="text-sm text-slate-500">
+          Respostas que a IA deu aos clientes nos bots. O limite é contado por mês.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ComparisonCard
+          label="Respostas da IA hoje"
+          current={data.today}
+          previous={data.yesterdaySoFar}
+          format={formatInt}
+        />
+        <article className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-xs text-slate-500 sm:text-sm">Usadas neste mês</p>
+          <p className="mt-2 text-2xl font-semibold text-slate-900">
+            {formatInt(monthReplies)}
+            {limit ? (
+              <span className="text-base font-normal text-slate-500"> de {formatInt(limit)}</span>
+            ) : null}
+          </p>
+          {pct !== null ? (
+            <div className="mt-2 h-2 rounded-full bg-slate-100" title={`${pct}% do limite do mês`}>
+              <div className={`h-2 rounded-full ${barClass}`} style={{ width: `${pct}%` }} />
+            </div>
+          ) : (
+            <p className="mt-1 text-xs text-slate-500">Adicional desligado</p>
+          )}
+        </article>
+        <article className="col-span-2 flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-1">
+          <p className="text-xs text-slate-500 sm:text-sm">Restantes no mês</p>
+          <p
+            className={`mt-2 text-2xl font-semibold ${remaining === 0 ? "text-red-600" : "text-slate-900"}`}
+          >
+            {remaining === null ? "–" : formatInt(remaining)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {remaining === 0
+              ? "Acabou: o bot passa as conversas da IA para a equipe."
+              : pct !== null && pct >= 80
+                ? "Perto do limite. Fale com a Unxet para aumentar."
+                : "Renova no dia 1º."}
+          </p>
+        </article>
+      </div>
+    </section>
+  );
+};
+
 const HourlyChart = ({ counts, currentHour }: { counts: number[]; currentHour: number }) => {
   const max = Math.max(1, ...counts);
   const total = counts.reduce((sum, value) => sum + value, 0);
@@ -419,6 +479,14 @@ export const InboxAnalyticsDashboard: React.FC = () => {
     queryFn: () => fetchInternalChatActivity(clinicId!),
   });
 
+  // Assistente com IA: a seção só aparece para quem tem o adicional
+  const ai = useQuery<AiActivity>({
+    queryKey: ["dashboard-ai", clinicId],
+    enabled: !!clinicId,
+    refetchInterval: REFRESH_MS,
+    queryFn: () => fetchAiActivity(clinicId!),
+  });
+
   useEffect(() => setPage(1), [channels, departmentId]);
 
   const backlogData = backlog.data ?? EMPTY_BACKLOG;
@@ -444,6 +512,7 @@ export const InboxAnalyticsDashboard: React.FC = () => {
     backlog.refetch();
     todayConversations.refetch();
     if (showInternalChat) internalChat.refetch();
+    ai.refetch();
   };
 
   const data = live.data;
@@ -628,6 +697,8 @@ export const InboxAnalyticsDashboard: React.FC = () => {
             )}
           </div>
         </section>
+
+        {ai.data?.enabled ? <AiSection data={ai.data} /> : null}
 
         <section className="grid gap-4 xl:grid-cols-5">
           <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-3">
