@@ -19,7 +19,7 @@ import { useInternalChatDirectory } from "../hooks/useInternalChatDirectory";
 import { useInternalDockAvailable } from "./useInternalDockAvailable";
 import {
   DOCK_EXPANDED_WIDTH,
-  DOCK_MINIMIZED_WIDTH,
+  DOCK_TAB_WIDTH,
   internalDock,
   useInternalDock,
 } from "./dockStore";
@@ -186,8 +186,9 @@ const ExpandedDock: React.FC<{ threadId: string | null }> = ({ threadId }) => {
 };
 
 /**
- * Chat interno sempre à mão: uma aba no canto inferior direito com o total de
- * não lidas, que expande para a conversa com a equipe listada à direita.
+ * Chat interno sempre à mão: uma aba em pé na borda direita com o total de
+ * não lidas, que abre a conversa no canto de baixo, com a equipe listada à
+ * direita.
  */
 export function InternalChatDock() {
   const available = useInternalDockAvailable();
@@ -204,33 +205,36 @@ export function InternalChatDock() {
   if (expanded) return <ExpandedDock threadId={threadId} />;
 
   return (
+    // Aba em pé no meio da borda direita: fora do rodapé, onde ficam o campo
+    // de mensagem e os botões das telas
     <button
       type="button"
       onClick={() => internalDock.open()}
-      style={{ width: DOCK_MINIMIZED_WIDTH }}
+      style={{ width: DOCK_TAB_WIDTH }}
       className={[
-        "pointer-events-auto flex h-12 items-center gap-2 rounded-t-xl border border-b-0 px-3 text-left shadow-lg transition-colors",
+        "pointer-events-auto fixed right-0 top-1/2 z-[36] flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-xl border border-r-0 py-3 shadow-lg transition-colors",
         unread > 0
           ? "border-[#0A84FF] bg-[#0A84FF] text-white hover:bg-[#0066d6]"
-          : "border-gray-200 bg-white text-gray-900 hover:bg-gray-50",
+          : "border-gray-200 bg-white text-gray-800 hover:bg-gray-50",
       ].join(" ")}
+      title="Chat da equipe"
       aria-label={
         unread > 0
           ? `Abrir o chat da equipe, ${unread} ${unread === 1 ? "mensagem não lida" : "mensagens não lidas"}`
           : "Abrir o chat da equipe"
       }
     >
-      <MessagesSquareIcon
-        className={`h-5 w-5 flex-shrink-0 ${unread > 0 ? "text-white" : "text-[#0A84FF]"}`}
-      />
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-        Chat da equipe
-      </span>
       {unread > 0 && (
-        <span className="flex h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-full bg-white px-1.5 text-[11px] font-bold leading-none text-[#0A84FF]">
+        <span className="flex h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold leading-none text-[#0A84FF]">
           {formatUnread(unread)}
         </span>
       )}
+      <span className="rotate-180 whitespace-nowrap text-[13px] font-semibold [writing-mode:vertical-rl]">
+        Chat da equipe
+      </span>
+      <MessagesSquareIcon
+        className={`h-[18px] w-[18px] flex-shrink-0 ${unread > 0 ? "text-white" : "text-[#0A84FF]"}`}
+      />
     </button>
   );
 }

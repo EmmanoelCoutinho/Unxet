@@ -8,6 +8,10 @@ import type { Conversation } from "../../types";
 import { useFloatingChats } from "./FloatingChatsContext";
 import type { FloatingBox } from "./layout";
 import { InternalChatDock } from "../internalChat/dock/InternalChatDock";
+import {
+  internalDockTabOffset,
+  useInternalDock,
+} from "../internalChat/dock/dockStore";
 
 // Erro dentro de uma caixa derruba só a caixa, não o app inteiro
 class BoxErrorBoundary extends React.Component<
@@ -197,8 +201,8 @@ const OverflowMenu: React.FC<{
 
 /**
  * Caixas flutuantes de conversa, no canto inferior direito de qualquer tela
- * do app (computador e tablet). O chat da equipe fica no canto e a primeira
- * caixa de cliente logo à esquerda dele.
+ * do app (computador e tablet). O chat da equipe aberto fica no canto e a
+ * primeira caixa de cliente logo à esquerda dele.
  */
 export function FloatingChatsLayer() {
   const navigate = useNavigate();
@@ -211,6 +215,9 @@ export function FloatingChatsLayer() {
     [conversations],
   );
 
+  // Com a aba do chat da equipe em pé na borda, a fileira se afasta dela
+  const tabOffset = internalDockTabOffset(useInternalDock());
+
   // Sempre montada: o InternalChatDock decide sozinho se aparece
   const boxes = enabled ? visible : [];
 
@@ -219,8 +226,12 @@ export function FloatingChatsLayer() {
     conversationOf(box)?.contactName || box.title || "Conversa";
 
   return (
-    <div className="pointer-events-none fixed bottom-0 right-4 z-[35] flex flex-row-reverse items-end gap-3">
-      {/* Chat da equipe no canto; as conversas de clientes ficam à esquerda dele */}
+    <div
+      className="pointer-events-none fixed bottom-0 right-4 z-[35] flex flex-row-reverse items-end gap-3"
+      style={tabOffset ? { right: 16 + tabOffset } : undefined}
+    >
+      {/* Chat da equipe: aba em pé na borda (fora da fileira) ou janela aberta no
+          canto; as conversas de clientes ficam à esquerda */}
       <InternalChatDock />
       {boxes.map((box) =>
         box.minimized ? (

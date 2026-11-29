@@ -11,10 +11,15 @@ export type InternalDockState = {
   threadId: string | null;
 };
 
-// Largura ocupada no canto: as caixas de conversa de clientes ficam à esquerda
-export const DOCK_MINIMIZED_WIDTH = 232;
+// Minimizada, a janela é uma aba em pé na borda direita; aberta, fica no
+// canto de baixo. As caixas de conversa de clientes ficam à esquerda das duas.
+export const DOCK_TAB_WIDTH = 34;
 export const DOCK_EXPANDED_WIDTH = 640;
 export const DOCK_GAP = 12;
+// Margem da fileira de caixas até a borda (right-4 da camada) e a folga
+// entre a última caixa e a aba
+const LAYER_MARGIN = 16;
+const TAB_CLEARANCE = 8;
 
 const STORAGE_KEY = "unxet:internal-chat-dock";
 
@@ -79,11 +84,22 @@ export const getInternalDockState = () => state;
 export const useInternalDock = () =>
   useSyncExternalStore(subscribe, getInternalDockState, getInternalDockState);
 
-/** Largura que a janela ocupa no canto (0 quando não está na tela). */
+/** Largura que a janela ocupa na fileira de baixo (0 quando não está na tela). */
 export const internalDockWidth = (dock: InternalDockState) =>
   !dock.available
     ? 0
-    : (dock.expanded ? DOCK_EXPANDED_WIDTH : DOCK_MINIMIZED_WIDTH) + DOCK_GAP;
+    : dock.expanded
+      ? DOCK_EXPANDED_WIDTH + DOCK_GAP
+      : internalDockTabOffset(dock);
+
+/**
+ * Quanto a fileira das caixas de clientes se afasta da borda direita para não
+ * encostar na aba em pé (só com a janela minimizada).
+ */
+export const internalDockTabOffset = (dock: InternalDockState) =>
+  dock.available && !dock.expanded
+    ? DOCK_TAB_WIDTH + TAB_CLEARANCE - LAYER_MARGIN
+    : 0;
 
 export const internalDock = {
   setAvailable: (available: boolean) => setState({ available }),

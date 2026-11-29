@@ -99,8 +99,6 @@ interface MessageInputProps {
   quickMessagesLoading?: boolean;
   // Caixa flutuante: sem os tamanhos maiores de telas largas
   compact?: boolean;
-  // Espaço livre à direita (px) para o que flutua no canto da tela
-  reserveRight?: number;
   onRecordingStateChange?: (state: {
     isRecording: boolean;
     isSendingAudio: boolean;
@@ -148,7 +146,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   quickMessagesLoading = false,
   onRecordingStateChange,
   compact = false,
-  reserveRight = 0,
   replyingTo = null,
   replyContactName,
   onCancelReply,
@@ -1259,7 +1256,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       className={`sticky bottom-0 shrink-0 border-t border-gray-200 bg-white p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-20 shadow-sm ${sm("sm:p-4")} ${
         isDraggingFiles ? "ring-2 ring-inset ring-[#0A84FF] bg-blue-50/60" : ""
       }`}
-      style={reserveRight > 0 ? { paddingRight: reserveRight } : undefined}
       // Arrastar arquivos para o campo também anexa
       onDragOver={(event) => {
         if (disabled || !event.dataTransfer.types.includes("Files")) return;
