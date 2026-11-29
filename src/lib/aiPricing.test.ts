@@ -3,13 +3,14 @@ import { aiCostUsd, formatUsd } from "./aiPricing";
 
 describe("aiCostUsd", () => {
   it("usa o preço do modelo por milhão de tokens", () => {
+    // Padrão Haiku 5.5: US$ 0,10 entrada, US$ 0,50 saída
+    expect(aiCostUsd(1_000_000, 1_000_000)).toBeCloseTo(0.6);
     // Opus 5.5: US$ 4 entrada, US$ 20 saída
-    expect(aiCostUsd(1_000_000, 100_000)).toBeCloseTo(6);
-    expect(aiCostUsd(1_000_000, 1_000_000, "claude-haiku-5-5")).toBeCloseTo(0.6);
+    expect(aiCostUsd(1_000_000, 100_000, "claude-opus-5-5")).toBeCloseTo(6);
   });
 
   it("cai no modelo padrão para modelo desconhecido e ignora negativos", () => {
-    expect(aiCostUsd(1_000_000, 0, "outro")).toBeCloseTo(4);
+    expect(aiCostUsd(1_000_000, 0, "outro")).toBeCloseTo(0.1);
     expect(aiCostUsd(-5, -5)).toBe(0);
   });
 });

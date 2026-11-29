@@ -99,6 +99,13 @@ type InternalChatMetrics = {
   }>;
 };
 
+type ClinicMessages = {
+  clinic_id: string;
+  inbound: number;
+  outbound: number;
+  automated: number;
+};
+
 type AiMonthUsage = {
   replies: number;
   input_tokens: number;
@@ -176,6 +183,15 @@ const fetchInternalChat = async (days: number) => {
   return data as InternalChatMetrics;
 };
 
+const fetchMessagesByClinic = async (days: number) => {
+  const { data, error } = await adminSupabase.rpc("platform_messages_by_clinic", {
+    p_days: days,
+    p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  if (error) throw error;
+  return (data ?? []) as ClinicMessages[];
+};
+
 const fetchAiUsage = async () => {
   const { data, error } = await adminSupabase.rpc("platform_ai_usage");
   if (error) throw error;
@@ -195,6 +211,12 @@ const compactNumber = new Intl.NumberFormat("pt-BR", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
+
+// Dica da coluna "Enviadas": quantas saíram de bot e automações
+const sentTitle = (row: ClinicMessages | undefined) =>
+  row && row.outbound > 0
+    ? `${fmt(row.automated)} automáticas (${percent(row.automated, row.outbound)})`
+    : "Nenhuma mensagem enviada no período";
 
 // Dica da coluna "Chat equipe" na tabela de empresas
 const chatTitle = (row: InternalChatMetrics["per_clinic"][number] | undefined) =>
@@ -690,6 +712,14 @@ export const MetricsPage: React.FC = () => {
     queryFn: () => fetchInternalChat(days),
     placeholderData: (previous) => previous,
   });
+  const messagesByClinic = useQuery({
+    queryKey: ["platform-messages-by-clinic", days],
+    queryFn: () => fetchMessagesByClinic(days),
+    placeholderData: (previous) => previous,
+  });
+  const directionByClinic = new Map(
+    (messagesByClinic.data ?? []).map((row) => [row.clinic_id, row]),
+  );
   const chatByClinic = new Map(
     (internalChat.data?.per_clinic ?? []).map((row) => [row.clinic_id, row]),
   );
@@ -727,6 +757,7 @@ export const MetricsPage: React.FC = () => {
               refetch();
               void queryClient.invalidateQueries({ queryKey: ["platform-internal-chat"] });
               void queryClient.invalidateQueries({ queryKey: ["platform-ai-usage"] });
+              void queryClient.invalidateQueries({ queryKey: ["platform-messages-by-clinic"] });
             }}
             disabled={isFetching}
             aria-label="Atualizar"
@@ -893,7 +924,7 @@ export const MetricsPage: React.FC = () => {
             subtitle={`Ordenadas pelo volume de mensagens nos ${periodLabel}. Empresa sem mensagens no período pode precisar de atenção.`}
           >
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-              <table className="w-full min-w-[820px] text-left text-sm">
+              <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-4 py-3 font-medium">Empresa</th>
@@ -908,7 +939,10 @@ export const MetricsPage: React.FC = () => {
                       Conversas ({days}d)
                     </th>
                     <th className="px-4 py-3 text-right font-medium">
-                      Mensagens ({days}d)
+                      Recebidas ({days}d)
+                    </th>
+                    <th className="px-4 py-3 text-right font-medium">
+                      Enviadas ({days}d)
                     </th>
                     <th className="px-4 py-3 text-right font-medium">
                       Chat equipe ({days}d)
@@ -942,9 +976,19 @@ export const MetricsPage: React.FC = () => {
                       </td>
                       <td
                         className="px-4 py-3 text-right tabular-nums text-slate-600"
-                        title={`${fmt(clinic.messages)} no total`}
+                        title={`${fmt(clinic.period_messages)} mensagens no período · ${fmt(clinic.messages)} no total`}
                       >
-                        {fmt(clinic.period_messages)}
+                        {messagesByClinic.data
+                          ? fmt(directionByClinic.get(clinic.id)?.inbound ?? 0)
+                          : "–"}
+                      </td>
+                      <td
+                        className="px-4 py-3 text-right tabular-nums text-slate-600"
+                        title={sentTitle(directionByClinic.get(clinic.id))}
+                      >
+                        {messagesByClinic.data
+                          ? fmt(directionByClinic.get(clinic.id)?.outbound ?? 0)
+                          : "–"}
                       </td>
                       <td
                         className="px-4 py-3 text-right tabular-nums text-slate-600"

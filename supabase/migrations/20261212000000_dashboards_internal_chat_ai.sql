@@ -4,6 +4,8 @@
 -- Painel da Unxet (só platform_admins):
 --   platform_internal_chat_metrics  mensagens do chat interno no período e no
 --                                   total, por empresa
+--   platform_messages_by_clinic     mensagens recebidas e enviadas por empresa
+--                                   no período
 --   platform_ai_usage               respostas e tokens da IA por empresa no
 --                                   mês atual e no anterior (o custo é
 --                                   calculado na tela com o preço do modelo)
@@ -73,6 +75,58 @@ begin
       )
     )
     from per_clinic
+  );
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Painel da Unxet: mensagens recebidas e enviadas por empresa no período
+-- -----------------------------------------------------------------------------
+create or replace function public.platform_messages_by_clinic(
+  p_days integer default 30,
+  p_timezone text default 'America/Sao_Paulo'
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_days integer := least(greatest(coalesce(p_days, 30), 1), 365);
+  v_tz text;
+  v_start timestamptz;
+begin
+  perform public.platform_assert_admin();
+
+  select tz.name into v_tz from pg_timezone_names tz where tz.name = p_timezone;
+  v_tz := coalesce(v_tz, 'America/Sao_Paulo');
+
+  v_start := (((now() at time zone v_tz)::date) - (v_days - 1))::timestamp at time zone v_tz;
+
+  return coalesce(
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'clinic_id', t.clinic_id,
+          'inbound', t.inbound,
+          'outbound', t.outbound,
+          'automated', t.automated
+        )
+      )
+      from (
+        select
+          c.clinic_id,
+          count(*) filter (where m.direction = 'inbound') as inbound,
+          count(*) filter (where m.direction = 'outbound') as outbound,
+          count(*) filter (where m.direction = 'outbound' and m.is_automated) as automated
+        from public.messages m
+        join public.conversations c on c.id = m.conversation_id
+        where m.created_at >= v_start
+        group by c.clinic_id
+      ) t
+    ),
+    '[]'::jsonb
   );
 end;
 $$;
@@ -212,9 +266,11 @@ end;
 $$;
 
 revoke execute on function public.platform_internal_chat_metrics(integer, text) from public, anon;
+revoke execute on function public.platform_messages_by_clinic(integer, text) from public, anon;
 revoke execute on function public.platform_ai_usage() from public, anon;
 revoke execute on function public.clinic_ai_activity_today(uuid, text) from public, anon;
 grant execute on function public.platform_internal_chat_metrics(integer, text) to authenticated;
+grant execute on function public.platform_messages_by_clinic(integer, text) to authenticated;
 grant execute on function public.platform_ai_usage() to authenticated;
 grant execute on function public.clinic_ai_activity_today(uuid, text) to authenticated;
 
