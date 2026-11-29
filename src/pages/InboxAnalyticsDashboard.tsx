@@ -24,7 +24,11 @@ import {
   type TodayConversationsResult,
 } from "../services/inboxAnalytics";
 import { TodayConversations } from "../components/dashboard/TodayConversations";
-import { fetchOperationalNow } from "../modules/reports/api";
+import {
+  fetchInternalChatActivity,
+  fetchOperationalNow,
+  type InternalChatActivity,
+} from "../modules/reports/api";
 import {
   channelLabel,
   compareValues,
@@ -200,12 +204,10 @@ const NowCard = ({
 };
 
 const TodayCard = ({
-  label,
   kpi,
   today,
   yesterday,
-  format,
-  higherIsBetter = true,
+  ...props
 }: {
   label: string;
   kpi: keyof PeriodKpis;
@@ -213,15 +215,39 @@ const TodayCard = ({
   yesterday: PeriodKpis;
   format: (value: number | null) => string;
   higherIsBetter?: boolean;
+}) => (
+  <ComparisonCard
+    current={today[kpi] as number | null}
+    previous={yesterday[kpi] as number | null}
+    {...props}
+  />
+);
+
+// Número de hoje comparado com ontem até o mesmo horário
+const ComparisonCard = ({
+  label,
+  current,
+  previous,
+  format,
+  higherIsBetter = true,
+  title,
+}: {
+  label: string;
+  current: number | null;
+  previous: number | null;
+  format: (value: number | null) => string;
+  higherIsBetter?: boolean;
+  title?: string;
 }) => {
-  const current = today[kpi] as number | null;
-  const previous = yesterday[kpi] as number | null;
   const trend = compareValues(current, previous, higherIsBetter);
   const trendClass =
     trend.good === null ? "text-slate-500" : trend.good ? "text-emerald-600" : "text-red-600";
 
   return (
-    <article className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <article
+      className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+      title={title}
+    >
       <p className="text-xs text-slate-500 sm:text-sm">{label}</p>
       <p className="mt-2 text-2xl font-semibold text-slate-900">{format(current)}</p>
       <p className="mt-1 text-xs">
@@ -322,7 +348,7 @@ const TeamNow = ({ team, nowMs }: { team: LiveTeamRow[]; nowMs: number }) => {
 };
 
 export const InboxAnalyticsDashboard: React.FC = () => {
-  const { clinicId } = useClinic();
+  const { clinicId, hasFeature } = useClinic();
   const navigate = useNavigate();
   // No computador abre em caixa flutuante, sem sair do painel
   const openConversation = useOpenConversation();
@@ -384,6 +410,15 @@ export const InboxAnalyticsDashboard: React.FC = () => {
       }),
   });
 
+  // Chat da equipe: vale para a empresa toda (canal e departamento não se aplicam)
+  const showInternalChat = hasFeature("internal_chat");
+  const internalChat = useQuery<InternalChatActivity>({
+    queryKey: ["dashboard-internal-chat", clinicId],
+    enabled: !!clinicId && showInternalChat,
+    refetchInterval: REFRESH_MS,
+    queryFn: () => fetchInternalChatActivity(clinicId!),
+  });
+
   useEffect(() => setPage(1), [channels, departmentId]);
 
   const backlogData = backlog.data ?? EMPTY_BACKLOG;
@@ -408,6 +443,7 @@ export const InboxAnalyticsDashboard: React.FC = () => {
     live.refetch();
     backlog.refetch();
     todayConversations.refetch();
+    if (showInternalChat) internalChat.refetch();
   };
 
   const data = live.data;
@@ -551,9 +587,11 @@ export const InboxAnalyticsDashboard: React.FC = () => {
               Desde a meia-noite, comparado com ontem até este mesmo horário.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-5">
+          <div
+            className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${showInternalChat ? "2xl:grid-cols-6" : "2xl:grid-cols-5"}`}
+          >
             {!data ? (
-              Array.from({ length: 5 }, (_, i) => (
+              Array.from({ length: showInternalChat ? 6 : 5 }, (_, i) => (
                 <div key={i} className="h-24 animate-pulse rounded-xl border border-slate-200 bg-slate-100" />
               ))
             ) : (
@@ -570,6 +608,22 @@ export const InboxAnalyticsDashboard: React.FC = () => {
                   higherIsBetter={false}
                 />
                 <TodayCard label="Dentro da meta" kpi="withinSlaPct" today={data.today} yesterday={data.yesterdaySoFar} format={formatPct} />
+                {showInternalChat &&
+                  (internalChat.data ? (
+                    <ComparisonCard
+                      label="Mensagens no chat da equipe"
+                      current={internalChat.data.today}
+                      previous={internalChat.data.yesterdaySoFar}
+                      format={formatInt}
+                      title="Mensagens enviadas no chat interno por toda a equipe (Geral e conversas diretas). Os filtros de canal e departamento não se aplicam."
+                    />
+                  ) : internalChat.isError ? (
+                    <article className="flex flex-col justify-center rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500 shadow-sm">
+                      Mensagens no chat da equipe: não foi possível carregar.
+                    </article>
+                  ) : (
+                    <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-slate-100" />
+                  ))}
               </>
             )}
           </div>

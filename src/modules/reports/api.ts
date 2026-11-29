@@ -266,3 +266,19 @@ export const verifyReportExport = async (clinicId: string, code: string) => {
   const rows = (data ?? []) as ReportExport[];
   return rows[0] ?? null;
 };
+
+export type InternalChatActivity = { today: number; yesterdaySoFar: number };
+
+/** Mensagens do chat da equipe hoje e ontem até o mesmo horário (toda a empresa). */
+export const fetchInternalChatActivity = async (
+  clinicId: string,
+): Promise<InternalChatActivity> => {
+  const timeZone = browserTimeZone();
+  const { data, error } = await supabase.rpc("internal_chat_activity_today", {
+    p_clinic_id: clinicId,
+    ...(timeZone ? { p_timezone: timeZone } : {}),
+  });
+  if (error) throw toError(error, "Falha ao carregar o chat da equipe.");
+  const raw = (data ?? {}) as Record<string, unknown>;
+  return { today: num(raw.today), yesterdaySoFar: num(raw.yesterdaySoFar) };
+};
