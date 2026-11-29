@@ -25,7 +25,7 @@ export type DbInternalMessage = {
   sender_id: string | null;
   body: string;
   created_at: string;
-  // Ausentes antes da migration 20261205000000
+  // Ausentes antes da migration 20261210000000
   attachment_path?: string | null;
   attachment_kind?: string | null;
   attachment_name?: string | null;

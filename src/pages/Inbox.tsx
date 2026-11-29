@@ -28,12 +28,13 @@ export const Inbox: React.FC = () => {
   const location = useLocation();
   // Abaixo de lg mostramos um painel por vez: a lista em /inbox e as demais telas no lugar dela
   const isInboxRoot = location.pathname.replace(/\/+$/, "") === "/inbox";
-  // O chat interno tem a própria lista; funil de vendas e campanhas precisam
+  // O chat interno tem a própria lista; funil de vendas, agenda e campanhas precisam
   // da largura toda: a lista de conversas com clientes some nessas telas (as
   // conversas abertas por elas aparecem nas caixas flutuantes)
   const isInternalChat =
     location.pathname.startsWith("/inbox/team") ||
     location.pathname.startsWith("/inbox/leads") ||
+    location.pathname.startsWith("/inbox/agenda") ||
     location.pathname.startsWith("/inbox/campaigns");
 
   const activeConversationId = useMatch("/inbox/chat/:id")?.params.id ?? null;
@@ -138,7 +139,10 @@ export const Inbox: React.FC = () => {
   const pendingConversations = useMemo(() => {
     return filtered.filter(
       (conversation) =>
-        conversation.status === "pending" && !conversation.inBotFlow,
+        conversation.status === "pending" &&
+        !conversation.inBotFlow &&
+        // Rodízio escolhendo o atendente: vai direto para "Abertas" dele
+        !conversation.awaitingDistribution,
     );
   }, [filtered]);
 

@@ -3,7 +3,7 @@ import type {
   InternalAttachmentKind,
 } from "../types/internalChat";
 
-// Anexos do chat interno. Migration 20261205000000_internal_chat_attachments.
+// Anexos do chat interno. Migration 20261210000000_internal_chat_attachments.
 
 export const INTERNAL_MEDIA_BUCKET = "whatsapp-media";
 

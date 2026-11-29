@@ -42,6 +42,8 @@ export type SubscriberRow = {
   extra_departments: number;
   pending_scheduled: number;
   last_message_at: string | null;
+  // Recuperação das mensagens ao reconectar o QR Code desligada (teste, demonstração)
+  whatsapp_recovery_disabled?: boolean;
 };
 
 export type SubscriptionPayment = {
@@ -62,6 +64,8 @@ export type PlatformSubscriptions = {
   generated_at: string;
   // Hoje em America/Sao_Paulo, segundo o banco (mesma régua da rotina)
   today: string;
+  // Desligada na plataforma inteira (ambiente de testes)
+  whatsapp_recovery_enabled?: boolean;
   plans: SubscriptionPlan[];
   clinics: SubscriberRow[];
 };
@@ -155,6 +159,13 @@ export const getPlanAlerts = (
     alerts.push(
       `${row.extra_departments} ${row.extra_departments === 1 ? "departamento extra" : "departamentos extras"}`,
     );
+  } else {
+    // O limite conta os ativos com o padrão (extra_departments não conta ele)
+    const departmentLimit = plan.max_departments ?? null;
+    const activeDepartments = row.extra_departments + 1;
+    if (departmentLimit !== null && activeDepartments > departmentLimit) {
+      alerts.push(`${activeDepartments} departamentos ativos (limite ${departmentLimit})`);
+    }
   }
   if (!has("scheduled_messages") && row.pending_scheduled > 0) {
     alerts.push(

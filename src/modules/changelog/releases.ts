@@ -75,6 +75,10 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
+    kind: "fixed",
+    text: "Setor com rodízio: o cliente novo não aparece mais por um instante em Pendentes antes de ir para as conversas abertas do atendente da vez, e o som de conversa nova só toca para quem recebeu.",
+  },
+  {
     kind: "new",
     text: "Chat da equipe sempre à mão: no computador, ele fica numa aba no canto de baixo da tela, com o número de mensagens não lidas. Clique para abrir a conversa sem sair da tela em que você está, com o canal Geral e as pessoas da equipe na lateral. Mensagem nova da equipe toca um som próprio, que dá para silenciar no botão de som da janela.",
   },
@@ -85,6 +89,52 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
+  {
+    date: "2026-11-26",
+    changes: [
+      {
+        kind: "new",
+        text: "Agenda: um calendário da empresa, por dia, semana ou mês, com a cor de cada profissional. Marque, remarque, confirme presença, registre falta e cancele horários. Cada profissional tem os próprios horários de trabalho, folgas e serviços, e cada serviço tem a sua duração.",
+      },
+      {
+        kind: "new",
+        text: "Lembrete de horário: o cliente recebe uma mensagem no WhatsApp antes do horário marcado (por exemplo, 1 dia antes). No WhatsApp oficial, use um modelo aprovado pela Meta com a data, a hora, o profissional e o serviço.",
+        adminOnly: true,
+      },
+      {
+        kind: "new",
+        text: "Assistente com IA marcando horários: na etapa de IA do bot, ligue \"Pode marcar horários na Agenda\" e a IA consulta os horários livres, marca, remarca, confirma e desmarca pelo WhatsApp. Cada ação aparece na conversa para a equipe.",
+        adminOnly: true,
+      },
+    ],
+  },
+  {
+    date: "2026-11-25",
+    changes: [
+      {
+        kind: "improved",
+        text: "Fotos na conversa: dá para dar zoom sem baixar. Use a roda do mouse, os botões + e −, clique duas vezes na foto ou, no celular, abra com dois dedos. Com a foto ampliada, arraste para ver outra parte.",
+      },
+      {
+        kind: "improved",
+        text: "Campanhas agora saem só pelo WhatsApp oficial (API da Meta), com modelo aprovado. Disparar para muitos clientes pelo WhatsApp por QR Code é o que mais leva o número a ser bloqueado, então essa opção foi desligada para proteger o seu número. As conversas pelo QR Code continuam normalmente.",
+      },
+      {
+        kind: "improved",
+        text: "Plano Essencial: agora com até 4 atendentes, até 3 departamentos (com transferências), Instagram e Messenger, além do Painel e dos Relatórios.",
+        adminOnly: true,
+      },
+    ],
+  },
+  {
+    date: "2026-11-24",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Pesquisa de satisfação: o cliente que volta a escrever depois de 2 horas com um \"Bom dia\" ou \"Boa tarde\" reabre a conversa, em vez de a mensagem ficar escondida no atendimento finalizado. Ao desligar a pesquisa, quem ainda não tinha respondido deixa de ser esperado, e a resposta ao menu do bot não é mais confundida com nota.",
+      },
+    ],
+  },
   {
     date: "2026-11-22",
     changes: [
