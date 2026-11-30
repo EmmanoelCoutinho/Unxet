@@ -92,14 +92,17 @@ const MinimizedBar: React.FC<{
   const unread = conversation?.unreadCount ?? 0;
   return (
     <div
-      className={`pointer-events-auto flex h-12 w-[232px] items-center gap-2 rounded-t-xl border border-b-0 pl-2 pr-1 shadow-lg ${
+      className={`pointer-events-auto flex h-12 w-[232px] items-stretch gap-1 overflow-hidden rounded-t-xl border border-b-0 pr-1 shadow-lg ${
         unread > 0 ? "border-blue-200 bg-blue-50" : "border-gray-200 bg-white"
       }`}
     >
       <button
         type="button"
         onClick={onExpand}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        // A barra inteira abre a conversa (menos o X), não só o nome
+        className={`flex min-w-0 flex-1 items-center gap-2 pl-2 text-left transition-colors ${
+          unread > 0 ? "hover:bg-blue-100" : "hover:bg-gray-50"
+        }`}
         title={`Abrir conversa com ${name}`}
       >
         <Avatar name={name} avatar={conversation?.contactAvatar} />
@@ -111,7 +114,7 @@ const MinimizedBar: React.FC<{
       <button
         type="button"
         onClick={onClose}
-        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+        className="flex h-8 w-8 flex-shrink-0 items-center justify-center self-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
         aria-label={`Fechar conversa com ${name}`}
         title="Fechar"
       >
