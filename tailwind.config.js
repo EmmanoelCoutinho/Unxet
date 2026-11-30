@@ -98,6 +98,11 @@ export default {
           from: { opacity: "0", transform: "translateY(24px) scale(0.97)" },
           to: { opacity: "1", transform: "translateY(0) scale(1)" },
         },
+        // ... e ao minimizar ou fechar
+        "chat-close": {
+          from: { opacity: "1", transform: "translateY(0) scale(1)" },
+          to: { opacity: "0", transform: "translateY(24px) scale(0.97)" },
+        },
         // Aba do chat da equipe entrando pela borda direita
         "tab-in": {
           from: { opacity: "0", transform: "translate(100%, -50%)" },
@@ -115,6 +120,7 @@ export default {
       animation: {
         "bell-ring": "bell-ring 3s ease-in-out infinite",
         "chat-open": "chat-open 240ms cubic-bezier(0.32, 0.72, 0, 1) backwards",
+        "chat-close": "chat-close 180ms cubic-bezier(0.4, 0, 1, 1) forwards",
         "tab-in": "tab-in 240ms cubic-bezier(0.32, 0.72, 0, 1) backwards",
       },
       colors: palettes.base,
