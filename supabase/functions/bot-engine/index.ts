@@ -351,6 +351,24 @@ async function handleRequest(req) {
     }
     await touchSession(supabase, activeSession.id);
     if (currentNode.node_type === "ai") {
+      // Mensagem escrita antes das boas-vindas chegarem (ex.: "Oi" logo depois
+      // da primeira): as boas-vindas já respondem a ela. Sem isto a IA se
+      // apresentava de novo, e o cliente recebia três boas-vindas seguidas.
+      const openingGreets = Boolean(bot.start_message?.trim() || currentNode.message?.trim());
+      if (!isInteractiveMessage && openingGreets) {
+        const firstBotMessage = await getFirstBotMessageBefore(supabase, body.conversationId, activeSession, inboundMessage.created_at);
+        if (firstBotMessage === null) {
+          logStep("inbound_skipped", {
+            conversationId: body.conversationId,
+            messageId: inboundMessage.id,
+            reason: "sent_before_greeting"
+          });
+          return json(200, {
+            ok: true,
+            skipped: "sent_before_greeting"
+          });
+        }
+      }
       // Clique em botão responde na hora; texto espera o cliente terminar de escrever
       const turn = isInteractiveMessage ? await claimInboundForSession(supabase, activeSession.id, inboundMessage.created_at) : await waitForCustomerPause({
         supabase,
@@ -576,6 +594,19 @@ async function hasRecentInbound(supabase, conversationId, inboundMessage) {
   return (data?.length ?? 0) > 0;
 }
 /**
+ * Primeira mensagem do bot nesta sessão antes de `messageAt`: { created_at },
+ * null se o bot ainda não tinha falado, undefined se a consulta falhou.
+ */ async function getFirstBotMessageBefore(supabase, conversationId, session, messageAt) {
+  const { data, error } = await supabase.from("messages").select("created_at").eq("conversation_id", conversationId).eq("direction", DIRECTION_OUTBOUND).gte("created_at", session.started_at).lt("created_at", messageAt).order("created_at", {
+    ascending: true
+  }).limit(1).maybeSingle();
+  if (error) {
+    console.error("getFirstBotMessageBefore error:", error);
+    return undefined;
+  }
+  return data ?? null;
+}
+/**
  * Junta as mensagens do cliente que o bot ainda não respondeu nesta sessão.
  *
  * - Mensagem escrita antes de o menu sair não é resposta ao menu: ignora.
@@ -596,11 +627,8 @@ async function hasRecentInbound(supabase, conversationId, inboundMessage) {
   ];
   const messageAt = inboundMessage.created_at;
   // 1. O bot já tinha falado nesta sessão quando o cliente escreveu?
-  const { data: firstBotMessage, error: firstBotErr } = await supabase.from("messages").select("created_at").eq("conversation_id", conversationId).eq("direction", DIRECTION_OUTBOUND).gte("created_at", session.started_at).lt("created_at", messageAt).order("created_at", {
-    ascending: true
-  }).limit(1).maybeSingle();
-  if (firstBotErr) {
-    console.error("collectCustomerBatch first bot message error:", firstBotErr);
+  const firstBotMessage = await getFirstBotMessageBefore(supabase, conversationId, session, messageAt);
+  if (firstBotMessage === undefined) {
     return {
       messages: current
     };
