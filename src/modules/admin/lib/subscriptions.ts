@@ -5,6 +5,7 @@ import type {
   SubscriptionPlan,
   SubscriptionStatus,
 } from "../../../constants/plans";
+import type { ImplementationAccount } from "./implementation";
 import { daysBetweenIso, todayIso } from "../../../lib/billingNotice";
 
 export { todayIso };
@@ -44,6 +45,8 @@ export type SubscriberRow = {
   last_message_at: string | null;
   // Recuperação das mensagens ao reconectar o QR Code desligada (teste, demonstração)
   whatsapp_recovery_disabled?: boolean;
+  // Conta de implantação da Unxet em andamento (não entra em attendants)
+  implementation?: ImplementationAccount | null;
 };
 
 export type SubscriptionPayment = {

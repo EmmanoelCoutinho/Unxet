@@ -74,12 +74,25 @@ serve(async (req) => {
       return json(404, { error: "Atendente não encontrado nesta empresa." });
     }
 
+    const { data: implementation, error: implementationErr } = await admin
+      .from("clinic_users")
+      .select("user_id")
+      .eq("clinic_id", clinicId)
+      .eq("is_implementation", true)
+      .maybeSingle();
+    if (implementationErr) return json(500, { error: implementationErr.message });
+    if (implementation?.user_id === userId) {
+      return json(403, { error: "A conta de implantação só pode ser encerrada pela Unxet." });
+    }
+
     if (target.role === "admin") {
+      // A conta de implantação não conta: ela sai da empresa depois
       const { count, error: countErr } = await admin
         .from("clinic_users")
         .select("user_id", { count: "exact", head: true })
         .eq("clinic_id", clinicId)
-        .eq("role", "admin");
+        .eq("role", "admin")
+        .eq("is_implementation", false);
       if (countErr) return json(500, { error: countErr.message });
       if ((count ?? 0) <= 1) {
         return json(400, { error: "Você não pode excluir o último administrador da Empresa." });
