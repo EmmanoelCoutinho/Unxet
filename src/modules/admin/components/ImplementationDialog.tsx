@@ -5,10 +5,7 @@ import { Button } from "../../../components/ui/Button";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { Input } from "../../../components/ui/Input";
 import { adminSupabase } from "../lib/adminSupabaseClient";
-import {
-  suggestImplementationEmail,
-  type ImplementationCredentials,
-} from "../lib/implementation";
+import type { ImplementationCredentials } from "../lib/implementation";
 import type { SubscriberRow } from "../lib/subscriptions";
 import { ImplementationCredentialsBox } from "./ImplementationCredentialsBox";
 
@@ -39,7 +36,6 @@ export const ImplementationDialog = ({
   const confirm = useConfirm();
   const account = clinic.implementation ?? null;
   const [name, setName] = useState("Implantação Unxet");
-  const [email, setEmail] = useState(suggestImplementationEmail(clinic.name));
   const [busy, setBusy] = useState(false);
   const [credentials, setCredentials] =
     useState<ImplementationCredentials | null>(null);
@@ -63,7 +59,6 @@ export const ImplementationDialog = ({
           action: "create",
           clinic_id: clinic.id,
           name: name.trim(),
-          email: email.trim().toLowerCase(),
         }),
       );
       onChanged();
@@ -129,15 +124,8 @@ export const ImplementationDialog = ({
           maxLength={120}
           required
         />
-        <Input
-          label="E-mail"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
         <p className="text-xs text-slate-500">
-          Precisa ser diferente em cada empresa.
+          O e-mail e a senha de acesso são gerados ao criar.
         </p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>

@@ -30,7 +30,7 @@ export const validateExtraAccounts = (
   extras: Pick<ExtraAccountDraft, "name" | "email">[],
   plan: { name: string; max_attendants: number | null } | null,
   // Com a conta de implantação, o primeiro usuário é opcional
-  { hasFirstUser = true, implementationEmail = "" } = {},
+  { hasFirstUser = true } = {},
 ): string | null => {
   const total = (hasFirstUser ? 1 : 0) + extras.length;
   if (plan?.max_attendants != null && total > plan.max_attendants) {
@@ -38,9 +38,7 @@ export const validateExtraAccounts = (
   }
 
   const seen = new Set(
-    [firstEmail, implementationEmail]
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean),
+    [firstEmail.trim().toLowerCase()].filter(Boolean),
   );
   for (const [index, extra] of extras.entries()) {
     const label = `Conta ${index + (hasFirstUser ? 2 : 1)}`;

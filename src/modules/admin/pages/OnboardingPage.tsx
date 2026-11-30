@@ -25,7 +25,7 @@ import {
   WHATSAPP_ADDON_MIN,
 } from "../lib/subscriptions";
 import { ImplementationCredentialsBox } from "../components/ImplementationCredentialsBox";
-import { suggestImplementationEmail, type ImplementationCredentials } from "../lib/implementation";
+import type { ImplementationCredentials } from "../lib/implementation";
 import { WhatsappAddonField } from "../components/WhatsappAddonField";
 import {
   remainingExtraSlots,
@@ -99,10 +99,6 @@ export const OnboardingPage: React.FC = () => {
   const [implementationEnabled, setImplementationEnabled] = useState(false);
   const [implementationName, setImplementationName] =
     useState("Implantação Unxet");
-  // null = segue a sugestão pelo nome da empresa
-  const [implementationEmailDraft, setImplementationEmailDraft] = useState<
-    string | null
-  >(null);
   const [plans, setPlans] = useState<PlanLimit[]>([]);
   const resultRef = useRef<HTMLDivElement>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -129,8 +125,6 @@ export const OnboardingPage: React.FC = () => {
 
   const selectedPlan = plans.find((p) => p.code === planCode) ?? null;
   const maxAccounts = selectedPlan?.max_attendants ?? null;
-  const implementationEmail =
-    implementationEmailDraft ?? suggestImplementationEmail(clinicName);
   // Com a conta de implantação, o primeiro usuário pode ser convidado depois
   const hasFirstUser =
     !implementationEnabled || Boolean(userName.trim() || email.trim());
@@ -168,19 +162,10 @@ export const OnboardingPage: React.FC = () => {
       return;
     }
     const implementation = implementationEnabled
-      ? {
-          name: implementationName.trim(),
-          email: implementationEmail.trim().toLowerCase(),
-        }
+      ? { name: implementationName.trim() }
       : null;
-    if (implementation && (!implementation.name || !implementation.email)) {
-      toast.error("Preencha o nome e o e-mail da conta de implantação.");
-      return;
-    }
-    if (implementation && implementation.email === payload.email) {
-      toast.error(
-        "A conta de implantação precisa de um e-mail diferente do primeiro usuário.",
-      );
+    if (implementation && !implementation.name) {
+      toast.error("Preencha o nome da conta de implantação.");
       return;
     }
     const priceValue = parseMoney(price);
@@ -199,7 +184,7 @@ export const OnboardingPage: React.FC = () => {
       payload.email,
       extraAccounts,
       selectedPlan,
-      { hasFirstUser, implementationEmail: implementation?.email },
+      { hasFirstUser },
     );
     if (extrasError) {
       toast.error(extrasError);
@@ -252,7 +237,6 @@ export const OnboardingPage: React.FC = () => {
       setExtraAccounts([]);
       setImplementationEnabled(false);
       setImplementationName("Implantação Unxet");
-      setImplementationEmailDraft(null);
       // O formulário é longo: volta ao topo, onde está a senha
       requestAnimationFrame(() =>
         resultRef.current?.scrollIntoView({ block: "center" }),
@@ -459,15 +443,8 @@ export const OnboardingPage: React.FC = () => {
                   maxLength={120}
                   required
                 />
-                <Input
-                  label="E-mail da conta de implantação"
-                  type="email"
-                  value={implementationEmail}
-                  onChange={(e) => setImplementationEmailDraft(e.target.value)}
-                  required
-                />
                 <p className="text-xs text-gray-500">
-                  Precisa ser diferente em cada empresa.
+                  O e-mail e a senha de acesso são gerados ao criar a empresa.
                 </p>
               </>
             )}
