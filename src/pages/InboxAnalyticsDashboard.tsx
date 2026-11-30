@@ -24,7 +24,13 @@ import {
   type TodayConversationsResult,
 } from "../services/inboxAnalytics";
 import { TodayConversations } from "../components/dashboard/TodayConversations";
-import { fetchOperationalNow } from "../modules/reports/api";
+import {
+  fetchAiActivity,
+  fetchInternalChatActivity,
+  type AiActivity,
+  fetchOperationalNow,
+  type InternalChatActivity,
+} from "../modules/reports/api";
 import {
   channelLabel,
   compareValues,
@@ -200,12 +206,10 @@ const NowCard = ({
 };
 
 const TodayCard = ({
-  label,
   kpi,
   today,
   yesterday,
-  format,
-  higherIsBetter = true,
+  ...props
 }: {
   label: string;
   kpi: keyof PeriodKpis;
@@ -213,15 +217,39 @@ const TodayCard = ({
   yesterday: PeriodKpis;
   format: (value: number | null) => string;
   higherIsBetter?: boolean;
+}) => (
+  <ComparisonCard
+    current={today[kpi] as number | null}
+    previous={yesterday[kpi] as number | null}
+    {...props}
+  />
+);
+
+// Número de hoje comparado com ontem até o mesmo horário
+const ComparisonCard = ({
+  label,
+  current,
+  previous,
+  format,
+  higherIsBetter = true,
+  title,
+}: {
+  label: string;
+  current: number | null;
+  previous: number | null;
+  format: (value: number | null) => string;
+  higherIsBetter?: boolean;
+  title?: string;
 }) => {
-  const current = today[kpi] as number | null;
-  const previous = yesterday[kpi] as number | null;
   const trend = compareValues(current, previous, higherIsBetter);
   const trendClass =
     trend.good === null ? "text-slate-500" : trend.good ? "text-emerald-600" : "text-red-600";
 
   return (
-    <article className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <article
+      className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+      title={title}
+    >
       <p className="text-xs text-slate-500 sm:text-sm">{label}</p>
       <p className="mt-2 text-2xl font-semibold text-slate-900">{format(current)}</p>
       <p className="mt-1 text-xs">
@@ -232,6 +260,64 @@ const TodayCard = ({
         <span className="text-slate-400"> · ontem {format(previous)}</span>
       </p>
     </article>
+  );
+};
+
+const AiSection = ({ data }: { data: Extract<AiActivity, { enabled: true }> }) => {
+  const { limit, monthReplies } = data;
+  const pct = limit ? Math.min(100, Math.round((monthReplies / limit) * 100)) : null;
+  const remaining = limit ? Math.max(0, limit - monthReplies) : null;
+  const barClass =
+    pct === null ? "" : pct >= 100 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-[#0A84FF]";
+
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-lg font-semibold text-slate-700">Assistente com IA</h2>
+        <p className="text-sm text-slate-500">
+          Respostas que a IA deu aos clientes nos bots. O limite é contado por mês.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ComparisonCard
+          label="Respostas da IA hoje"
+          current={data.today}
+          previous={data.yesterdaySoFar}
+          format={formatInt}
+        />
+        <article className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-xs text-slate-500 sm:text-sm">Usadas neste mês</p>
+          <p className="mt-2 text-2xl font-semibold text-slate-900">
+            {formatInt(monthReplies)}
+            {limit ? (
+              <span className="text-base font-normal text-slate-500"> de {formatInt(limit)}</span>
+            ) : null}
+          </p>
+          {pct !== null ? (
+            <div className="mt-2 h-2 rounded-full bg-slate-100" title={`${pct}% do limite do mês`}>
+              <div className={`h-2 rounded-full ${barClass}`} style={{ width: `${pct}%` }} />
+            </div>
+          ) : (
+            <p className="mt-1 text-xs text-slate-500">Adicional desligado</p>
+          )}
+        </article>
+        <article className="col-span-2 flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-1">
+          <p className="text-xs text-slate-500 sm:text-sm">Restantes no mês</p>
+          <p
+            className={`mt-2 text-2xl font-semibold ${remaining === 0 ? "text-red-600" : "text-slate-900"}`}
+          >
+            {remaining === null ? "–" : formatInt(remaining)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {remaining === 0
+              ? "Acabou: o bot passa as conversas da IA para a equipe."
+              : pct !== null && pct >= 80
+                ? "Perto do limite. Fale com a Unxet para aumentar."
+                : "Renova no dia 1º."}
+          </p>
+        </article>
+      </div>
+    </section>
   );
 };
 
@@ -322,7 +408,7 @@ const TeamNow = ({ team, nowMs }: { team: LiveTeamRow[]; nowMs: number }) => {
 };
 
 export const InboxAnalyticsDashboard: React.FC = () => {
-  const { clinicId } = useClinic();
+  const { clinicId, hasFeature } = useClinic();
   const navigate = useNavigate();
   // No computador abre em caixa flutuante, sem sair do painel
   const openConversation = useOpenConversation();
@@ -384,6 +470,23 @@ export const InboxAnalyticsDashboard: React.FC = () => {
       }),
   });
 
+  // Chat da equipe: vale para a empresa toda (canal e departamento não se aplicam)
+  const showInternalChat = hasFeature("internal_chat");
+  const internalChat = useQuery<InternalChatActivity>({
+    queryKey: ["dashboard-internal-chat", clinicId],
+    enabled: !!clinicId && showInternalChat,
+    refetchInterval: REFRESH_MS,
+    queryFn: () => fetchInternalChatActivity(clinicId!),
+  });
+
+  // Assistente com IA: a seção só aparece para quem tem o adicional
+  const ai = useQuery<AiActivity>({
+    queryKey: ["dashboard-ai", clinicId],
+    enabled: !!clinicId,
+    refetchInterval: REFRESH_MS,
+    queryFn: () => fetchAiActivity(clinicId!),
+  });
+
   useEffect(() => setPage(1), [channels, departmentId]);
 
   const backlogData = backlog.data ?? EMPTY_BACKLOG;
@@ -408,6 +511,8 @@ export const InboxAnalyticsDashboard: React.FC = () => {
     live.refetch();
     backlog.refetch();
     todayConversations.refetch();
+    if (showInternalChat) internalChat.refetch();
+    ai.refetch();
   };
 
   const data = live.data;
@@ -551,9 +656,11 @@ export const InboxAnalyticsDashboard: React.FC = () => {
               Desde a meia-noite, comparado com ontem até este mesmo horário.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-5">
+          <div
+            className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${showInternalChat ? "2xl:grid-cols-6" : "2xl:grid-cols-5"}`}
+          >
             {!data ? (
-              Array.from({ length: 5 }, (_, i) => (
+              Array.from({ length: showInternalChat ? 6 : 5 }, (_, i) => (
                 <div key={i} className="h-24 animate-pulse rounded-xl border border-slate-200 bg-slate-100" />
               ))
             ) : (
@@ -570,10 +677,28 @@ export const InboxAnalyticsDashboard: React.FC = () => {
                   higherIsBetter={false}
                 />
                 <TodayCard label="Dentro da meta" kpi="withinSlaPct" today={data.today} yesterday={data.yesterdaySoFar} format={formatPct} />
+                {showInternalChat &&
+                  (internalChat.data ? (
+                    <ComparisonCard
+                      label="Mensagens no chat da equipe"
+                      current={internalChat.data.today}
+                      previous={internalChat.data.yesterdaySoFar}
+                      format={formatInt}
+                      title="Mensagens enviadas no chat interno por toda a equipe (Geral e conversas diretas). Os filtros de canal e departamento não se aplicam."
+                    />
+                  ) : internalChat.isError ? (
+                    <article className="flex flex-col justify-center rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500 shadow-sm">
+                      Mensagens no chat da equipe: não foi possível carregar.
+                    </article>
+                  ) : (
+                    <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-slate-100" />
+                  ))}
               </>
             )}
           </div>
         </section>
+
+        {ai.data?.enabled ? <AiSection data={ai.data} /> : null}
 
         <section className="grid gap-4 xl:grid-cols-5">
           <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-3">

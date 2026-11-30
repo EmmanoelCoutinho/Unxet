@@ -7,6 +7,12 @@ import { useConversationList } from "../../contexts/ConversationsContext";
 import type { Conversation } from "../../types";
 import { useFloatingChats } from "./FloatingChatsContext";
 import type { FloatingBox } from "./layout";
+import { InternalChatDock } from "../internalChat/dock/InternalChatDock";
+import { useExitAnimation } from "../../hooks/useExitAnimation";
+import {
+  internalDockTabOffset,
+  useInternalDock,
+} from "../internalChat/dock/dockStore";
 
 // Erro dentro de uma caixa derruba só a caixa, não o app inteiro
 class BoxErrorBoundary extends React.Component<
@@ -86,14 +92,17 @@ const MinimizedBar: React.FC<{
   const unread = conversation?.unreadCount ?? 0;
   return (
     <div
-      className={`pointer-events-auto flex h-12 w-[232px] items-center gap-2 rounded-t-xl border border-b-0 pl-2 pr-1 shadow-lg ${
+      className={`pointer-events-auto flex h-12 w-[232px] items-stretch gap-1 overflow-hidden rounded-t-xl border border-b-0 pr-1 shadow-lg ${
         unread > 0 ? "border-blue-200 bg-blue-50" : "border-gray-200 bg-white"
       }`}
     >
       <button
         type="button"
         onClick={onExpand}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        // A barra inteira abre a conversa (menos o X), não só o nome
+        className={`flex min-w-0 flex-1 items-center gap-2 pl-2 text-left transition-colors ${
+          unread > 0 ? "hover:bg-blue-100" : "hover:bg-gray-50"
+        }`}
         title={`Abrir conversa com ${name}`}
       >
         <Avatar name={name} avatar={conversation?.contactAvatar} />
@@ -105,7 +114,7 @@ const MinimizedBar: React.FC<{
       <button
         type="button"
         onClick={onClose}
-        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+        className="flex h-8 w-8 flex-shrink-0 items-center justify-center self-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800"
         aria-label={`Fechar conversa com ${name}`}
         title="Fechar"
       >
@@ -194,9 +203,48 @@ const OverflowMenu: React.FC<{
   );
 };
 
+/** Caixa aberta: sobe ao abrir e desce ao minimizar ou fechar. */
+const ExpandedBox: React.FC<{
+  id: string;
+  name: string;
+  onMinimize: () => void;
+  onClose: () => void;
+  onMaximize: () => void;
+}> = ({ id, name, onMinimize, onClose, onMaximize }) => {
+  const { leaving, leave } = useExitAnimation();
+  const close = () => leave(onClose);
+
+  return (
+    <section
+      aria-label={`Conversa com ${name}`}
+      className={[
+        "flex h-[min(560px,calc(100dvh-5.5rem))] w-[400px] origin-bottom-right flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl motion-reduce:animate-none",
+        leaving
+          ? "pointer-events-none animate-chat-close"
+          : "pointer-events-auto animate-chat-open",
+      ].join(" ")}
+    >
+      <BoxErrorBoundary onClose={close}>
+        <ConversationView
+          conversationId={id}
+          variant="floating"
+          onExit={close}
+          windowControls={{
+            onMinimize: () => leave(onMinimize),
+            // Tela cheia: troca de tela na hora, sem esperar a animação
+            onMaximize,
+            onClose: close,
+          }}
+        />
+      </BoxErrorBoundary>
+    </section>
+  );
+};
+
 /**
  * Caixas flutuantes de conversa, no canto inferior direito de qualquer tela
- * do app (computador e tablet). A primeira caixa fica no canto.
+ * do app (computador e tablet). O chat da equipe aberto fica no canto e a
+ * primeira caixa de cliente logo à esquerda dele.
  */
 export function FloatingChatsLayer() {
   const navigate = useNavigate();
@@ -209,15 +257,25 @@ export function FloatingChatsLayer() {
     [conversations],
   );
 
-  if (!enabled || visible.length === 0) return null;
+  // Com a aba do chat da equipe em pé na borda, a fileira se afasta dela
+  const tabOffset = internalDockTabOffset(useInternalDock());
+
+  // Sempre montada: o InternalChatDock decide sozinho se aparece
+  const boxes = enabled ? visible : [];
 
   const conversationOf = (box: FloatingBox) => byId.get(box.id);
   const nameOf = (box: FloatingBox) =>
     conversationOf(box)?.contactName || box.title || "Conversa";
 
   return (
-    <div className="pointer-events-none fixed bottom-0 right-4 z-[35] flex flex-row-reverse items-end gap-3">
-      {visible.map((box) =>
+    <div
+      className="pointer-events-none fixed bottom-0 right-4 z-[35] flex flex-row-reverse items-end gap-3"
+      style={tabOffset ? { right: 16 + tabOffset } : undefined}
+    >
+      {/* Chat da equipe: aba em pé na borda (fora da fileira) ou janela aberta no
+          canto; as conversas de clientes ficam à esquerda */}
+      <InternalChatDock />
+      {boxes.map((box) =>
         box.minimized ? (
           <MinimizedBar
             key={box.id}
@@ -227,31 +285,21 @@ export function FloatingChatsLayer() {
             onClose={() => close(box.id)}
           />
         ) : (
-          <section
+          <ExpandedBox
             key={box.id}
-            aria-label={`Conversa com ${nameOf(box)}`}
-            className="pointer-events-auto flex h-[min(560px,calc(100dvh-5.5rem))] w-[400px] flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl"
-          >
-            <BoxErrorBoundary onClose={() => close(box.id)}>
-              <ConversationView
-                conversationId={box.id}
-                variant="floating"
-                onExit={() => close(box.id)}
-                windowControls={{
-                  onMinimize: () => minimize(box.id),
-                  onMaximize: () => {
-                    close(box.id);
-                    navigate(`/inbox/chat/${box.id}`);
-                  },
-                  onClose: () => close(box.id),
-                }}
-              />
-            </BoxErrorBoundary>
-          </section>
+            id={box.id}
+            name={nameOf(box)}
+            onMinimize={() => minimize(box.id)}
+            onClose={() => close(box.id)}
+            onMaximize={() => {
+              close(box.id);
+              navigate(`/inbox/chat/${box.id}`);
+            }}
+          />
         ),
       )}
 
-      {overflow.length > 0 && (
+      {enabled && overflow.length > 0 && (
         <OverflowMenu
           boxes={overflow}
           nameOf={nameOf}

@@ -78,6 +78,31 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-11-29",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Setor com rodízio: o cliente novo não aparece mais por um instante em Pendentes antes de ir para as conversas abertas do atendente da vez, e o som de conversa nova só toca para quem recebeu.",
+      },
+      {
+        kind: "new",
+        text: "Chat da equipe sempre à mão: no computador, ele fica numa aba na borda direita da tela, com o número de mensagens não lidas. Clique para abrir a conversa no canto da tela, sem sair de onde você está, com o canal Geral e as pessoas da equipe na lateral. Mensagem nova da equipe toca um som próprio, que dá para silenciar no botão de som da janela.",
+      },
+      {
+        kind: "new",
+        text: "Chat da equipe com arquivos, fotos, áudios e figurinhas: envie pelo clipe, arraste o arquivo para a conversa ou cole uma imagem copiada. Para mandar áudio, clique no microfone com o campo de mensagem vazio. As figurinhas são as mesmas favoritas que você usa com os clientes.",
+      },
+      {
+        kind: "new",
+        text: "Painel: novo número \"Mensagens no chat da equipe\" em Hoje, com quantas mensagens a equipe trocou no chat interno desde a meia-noite, comparado com ontem até o mesmo horário.",
+      },
+      {
+        kind: "new",
+        text: "Painel: para quem usa o Assistente com IA, uma seção nova mostra quantas respostas a IA deu hoje, quantas já foram usadas no mês e quantas ainda restam do limite.",
+      },
+    ],
+  },
+  {
     date: "2026-11-26",
     changes: [
       {

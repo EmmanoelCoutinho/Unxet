@@ -13,7 +13,8 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "
 const INTERNAL_BOT_SECRET = Deno.env.get("INTERNAL_BOT_SECRET") ?? "";
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 // Modelo da etapa de IA. Pode ser trocado por variável de ambiente sem deploy de código.
-const AI_MODEL = Deno.env.get("AI_MODEL") ?? "claude-opus-5-5";
+// Haiku: o mais barato, suficiente para conversa de atendimento com esforço baixo
+const AI_MODEL = Deno.env.get("AI_MODEL") ?? "claude-haiku-5-5";
 const AI_MAX_HISTORY_MESSAGES = 40;
 const AI_TRANSFER_TEXT = "Vou passar sua conversa para alguém da nossa equipe. Aguarde um momento, por favor.";
 // Limite de respostas da IA no mesmo atendimento (clinic_ai_settings)

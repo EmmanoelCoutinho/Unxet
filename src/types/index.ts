@@ -61,6 +61,10 @@ export type Conversation = {
   status: "open" | "pending" | "closed";
   // O bot ainda conduz a conversa: fica na aba "No bot", fora da fila
   inBotFlow?: boolean;
+  // Acabou de chegar a um setor com rodízio e o atendente da vez ainda está
+  // sendo escolhido: fica fora de "Pendentes" para não piscar lá antes de
+  // abrir para alguém
+  awaitingDistribution?: boolean;
   provider?: "meta" | "evolution";
   // Número de WhatsApp da empresa por onde a conversa acontece
   connectionId?: string;
