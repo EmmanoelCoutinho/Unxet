@@ -12,12 +12,16 @@
  * - Pode convidar também as outras contas pedidas pelo cliente (extra_users),
  *   que entram na Recepção. O total de contas respeita o limite de atendentes
  *   do plano escolhido.
+ * - Pode criar também a conta de implantação (implementation), para quem da
+ *   Unxet vai implantar: já nasce com senha, devolvida uma única vez, e não
+ *   ocupa vaga do plano. Com ela, o primeiro usuário é opcional.
  * - Se a criação da empresa falhar, as contas recém-convidadas são excluídas
  *   para nenhum e-mail ficar preso a um cadastro pela metade.
  */
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getAuthenticatedUser } from "../_shared/security.ts";
+import { createImplementationUser } from "../_shared/implementationAccount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -93,8 +97,23 @@ serve(async (req) => {
       (Deno.env.get("INVITE_REDIRECT_TO") ?? body?.redirect_to) || undefined;
 
     if (!clinicName) return json(400, { error: "Informe o nome da empresa" });
-    if (!userName) return json(400, { error: "Informe o nome do usuário" });
-    if (!email || !isValidEmail(email)) {
+    // Conta de implantação (opcional)
+    const implementation = body?.implementation
+      ? {
+        name: body.implementation.name?.toString().trim() ?? "",
+        email: body.implementation.email?.toString().trim().toLowerCase() ?? ""
+      }
+      : null;
+    if (implementation && !implementation.name) {
+      return json(400, { error: "Informe o nome da conta de implantação" });
+    }
+    if (implementation && !isValidEmail(implementation.email)) {
+      return json(400, { error: "Informe um e-mail válido para a conta de implantação" });
+    }
+    // Com a conta de implantação, o primeiro usuário pode ficar para depois
+    const hasFirstUser = !implementation || Boolean(userName || email);
+    if (hasFirstUser && !userName) return json(400, { error: "Informe o nome do usuário" });
+    if (hasFirstUser && (!email || !isValidEmail(email))) {
       return json(400, { error: "Informe um e-mail válido" });
     }
     const planCode = body?.plan_code?.toString().trim() || "essencial";
@@ -132,7 +151,10 @@ serve(async (req) => {
       return json(400, { error: "Lista de contas inválida" });
     }
     const extraUsers = [];
-    const seenEmails = new Set([email]);
+    const seenEmails = new Set([email, implementation?.email].filter(Boolean));
+    if (implementation && implementation.email === email) {
+      return json(400, { error: "A conta de implantação precisa de um e-mail diferente do primeiro usuário" });
+    }
     for (const item of rawExtra) {
       const extraName = item?.name?.toString().trim() ?? "";
       const extraEmail = item?.email?.toString().trim().toLowerCase() ?? "";
@@ -161,11 +183,12 @@ serve(async (req) => {
       log("plan_lookup_failed", { error: planErr?.message, planCode });
       return json(500, { error: "Não foi possível ler o plano" });
     }
-    const totalAccounts = 1 + extraUsers.length;
+    // (a conta de implantação não ocupa vaga)
+    const totalAccounts = (hasFirstUser ? 1 : 0) + extraUsers.length;
     if (plan.max_attendants !== null && totalAccounts > plan.max_attendants) {
       log("plan_attendant_limit", { planCode, totalAccounts });
       return json(409, {
-        error: `O plano ${plan.name} permite até ${plan.max_attendants} contas, contando o primeiro usuário.`,
+        error: `O plano ${plan.name} permite até ${plan.max_attendants} contas${hasFirstUser ? ", contando o primeiro usuário" : ""}.`,
         code: "plan_limit"
       });
     }
@@ -178,14 +201,14 @@ serve(async (req) => {
     });
 
     const accounts = [
-      { name: userName, email, role: "admin" },
+      ...(hasFirstUser ? [{ name: userName, email, role: "admin" }] : []),
       ...extraUsers
     ];
 
     // Cada conta pertence a uma única empresa. Conta ativa o próprio Auth recusa,
     // mas um convite ainda não aceito seria reenviado e devolveria a MESMA conta:
     // barramos aqui para não mexer em quem já é de outra empresa.
-    for (const account of accounts) {
+    for (const account of [...accounts, ...(implementation ? [implementation] : [])]) {
       const { data: existingByEmail, error: existingErr } = await admin
         .from("clinic_users")
         .select("user_id")
@@ -250,14 +273,33 @@ serve(async (req) => {
       account.user_id = invitedId;
     }
 
-    const [firstAccount, ...extraAccounts] = accounts;
+    // Por último: se um convite falhar, a conta de implantação nem é criada
+    let implementationPassword: string | null = null;
+    if (implementation) {
+      const { userId, password, error: createErr } =
+        await createImplementationUser(admin, implementation.name, implementation.email);
+      if (createErr || !userId) {
+        log("implementation_user_failed", { error: createErr?.message });
+        await rollbackInvites();
+        return json(400, {
+          error: createErr?.message ?? "Não foi possível criar a conta de implantação",
+          email: implementation.email
+        });
+      }
+      invitedIds.push(userId);
+      implementation.user_id = userId;
+      implementationPassword = password;
+    }
+
+    const firstAccount = hasFirstUser ? accounts[0] : null;
+    const extraAccounts = hasFirstUser ? accounts.slice(1) : accounts;
     const { data: created, error: onboardErr } = await admin.rpc(
       "platform_onboard_clinic",
       {
         p_clinic_name: clinicName,
-        p_user_id: firstAccount.user_id,
-        p_user_name: userName,
-        p_user_email: email,
+        p_user_id: firstAccount?.user_id ?? null,
+        p_user_name: firstAccount?.name ?? null,
+        p_user_email: firstAccount?.email ?? null,
         p_plan_code: planCode,
         p_status: status,
         p_current_period_end: periodEnd,
@@ -269,7 +311,11 @@ serve(async (req) => {
           name: account.name,
           email: account.email,
           role: account.role
-        }))
+        })),
+        // Só vai quando existe: sem ela, a function também funciona antes da migration
+        ...(implementation
+          ? { p_implementation: { ...implementation, created_by: requester.id } }
+          : {})
       }
     );
     if (onboardErr) {
@@ -283,8 +329,11 @@ serve(async (req) => {
       ok: true,
       clinic_id: created.clinic_id,
       department_id: created.department_id,
-      user_id: firstAccount.user_id,
-      email,
+      user_id: firstAccount?.user_id ?? null,
+      email: firstAccount?.email ?? null,
+      implementation: implementation
+        ? { email: implementation.email, password: implementationPassword }
+        : null,
       extra_users: extraAccounts.map((account) => ({
         user_id: account.user_id,
         email: account.email

@@ -36,6 +36,8 @@ type ClinicUser = {
   email?: string | null;
   invited_at?: string | null;
   accepted_at?: string | null;
+  // Conta de implantação da Unxet: só o painel da Unxet altera ou encerra
+  is_implementation?: boolean;
 };
 
 type Department = {
@@ -353,8 +355,10 @@ export const AttendantsPage: React.FC = () => {
   const extraAttendants = subscription?.extra_attendants ?? 0;
   const maxAttendants =
     planAttendants === null ? null : planAttendants + extraAttendants;
+  // A conta de implantação da Unxet não ocupa vaga
+  const usedSeats = clinicUsers.filter((u) => !u.is_implementation).length;
   const atAttendantLimit =
-    maxAttendants !== null && clinicUsers.length >= maxAttendants;
+    maxAttendants !== null && usedSeats >= maxAttendants;
   const [error, setError] = useState<string | null>(null);
   const [adminCount, setAdminCount] = useState(0);
 
@@ -427,43 +431,32 @@ export const AttendantsPage: React.FC = () => {
     }
   }, []);
 
-  const countAdmins = useCallback(async () => {
-    if (!clinicId) return 0;
-    const { count, error: countError } = await supabase
-      .from("clinic_users")
-      .select("user_id", { count: "exact", head: true })
-      .eq("clinic_id", clinicId)
-      .eq("role", "admin");
-
-    if (countError) {
-      handleActionError({
-        error: countError,
-        fallbackMessage: "Erro ao contar administradores",
-        isPermission: isPermissionError(countError),
-      });
-      return 0;
-    }
-
-    return count ?? 0;
-  }, [clinicId, handleActionError]);
-
   const fetchClinicUsers = useCallback(async () => {
     if (!clinicId) return [];
 
-    const { data, error: fetchError } = await supabase
-      .from("clinic_users")
-      .select(
-        "clinic_id, user_id, role, role_id, name, department_id, email, invited_at, accepted_at",
-      )
-      .eq("clinic_id", clinicId)
-      .order("role", { ascending: false })
-      .order("name", { ascending: true, nullsFirst: false });
+    const columns =
+      "clinic_id, user_id, role, role_id, name, department_id, email, invited_at, accepted_at";
+    const query = (select: string) =>
+      supabase
+        .from("clinic_users")
+        .select(select)
+        .eq("clinic_id", clinicId)
+        .order("role", { ascending: false })
+        .order("name", { ascending: true, nullsFirst: false });
+
+    let { data, error: fetchError } = await query(
+      `${columns}, is_implementation`,
+    );
+    // Publicação: o front pode entrar no ar antes da migration da coluna
+    if (fetchError?.code === "42703") {
+      ({ data, error: fetchError } = await query(columns));
+    }
 
     if (fetchError) {
       throw fetchError;
     }
 
-    return (data ?? []) as ClinicUser[];
+    return (data ?? []) as unknown as ClinicUser[];
   }, [clinicId]);
 
   const fetchDepartments = useCallback(async () => {
@@ -629,11 +622,13 @@ export const AttendantsPage: React.FC = () => {
         clinicRolesService.list(clinicId).catch(() => [] as ClinicRole[]),
       ]);
       setRoles(clinicRoles);
-      const adminCountValue = await countAdmins();
 
       setClinicUsers(users);
       setDepartments(departments);
-      setAdminCount(adminCountValue);
+      // A conta de implantação não conta: ela sai da empresa depois
+      setAdminCount(
+        users.filter((u) => u.role === "admin" && !u.is_implementation).length,
+      );
 
       const { available, data } = await fetchDepartmentMembers(
         departments.map((dept) => dept.id),
@@ -649,7 +644,6 @@ export const AttendantsPage: React.FC = () => {
     }
   }, [
     clinicId,
-    countAdmins,
     fetchClinicUsers,
     fetchDepartments,
     fetchDepartmentMembers,
@@ -952,10 +946,10 @@ export const AttendantsPage: React.FC = () => {
                     }`}
                   >
                     {maxAttendants === null
-                      ? `${clinicUsers.length} ${clinicUsers.length === 1 ? "pessoa" : "pessoas"} · plano ${subscription.plan.name} (atendentes ilimitados)`
+                      ? `${usedSeats} ${usedSeats === 1 ? "pessoa" : "pessoas"} · plano ${subscription.plan.name} (atendentes ilimitados)`
                       : extraAttendants > 0
-                        ? `${clinicUsers.length} de ${maxAttendants} atendentes (plano ${subscription.plan.name} + ${extraAttendants} ${extraAttendants === 1 ? "extra" : "extras"})`
-                        : `${clinicUsers.length} de ${maxAttendants} atendentes do plano ${subscription.plan.name}`}
+                        ? `${usedSeats} de ${maxAttendants} atendentes (plano ${subscription.plan.name} + ${extraAttendants} ${extraAttendants === 1 ? "extra" : "extras"})`
+                        : `${usedSeats} de ${maxAttendants} atendentes do plano ${subscription.plan.name}`}
                     {atAttendantLimit &&
                       ". Para convidar mais pessoas, fale com a Unxet."}
                   </p>
@@ -1110,6 +1104,9 @@ export const AttendantsPage: React.FC = () => {
                     <p className="text-sm font-semibold text-gray-800">
                       {user.name?.trim() || "Sem nome"}
                     </p>
+                    {user.is_implementation && (
+                      <Badge variant="warning">Implantação Unxet</Badge>
+                    )}
                   </div>
                   <div className="-mt-2 min-w-0 2xl:mt-0">
                     <p
@@ -1176,8 +1173,13 @@ export const AttendantsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(user)}
+                      title={
+                        user.is_implementation
+                          ? "Conta usada pela Unxet durante a implantação. Só a Unxet altera ou encerra."
+                          : undefined
+                      }
                       className="inline-flex items-center gap-2 rounded-full border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 hover:border-gray-300 disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={!isAdmin}
+                      disabled={!isAdmin || user.is_implementation}
                     >
                       Editar
                     </button>
