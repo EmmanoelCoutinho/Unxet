@@ -93,6 +93,16 @@ export default {
       // Sino balança em ciclo enquanto há notificação não lida: uma
       // balançada (~0,9 s) e uma pausa, a cada 3 s
       keyframes: {
+        // Janelas de conversa (chat da equipe e caixas de clientes) ao abrir
+        "chat-open": {
+          from: { opacity: "0", transform: "translateY(24px) scale(0.97)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)" },
+        },
+        // Aba do chat da equipe entrando pela borda direita
+        "tab-in": {
+          from: { opacity: "0", transform: "translate(100%, -50%)" },
+          to: { opacity: "1", transform: "translate(0, -50%)" },
+        },
         "bell-ring": {
           "0%, 30%, 100%": { transform: "rotate(0)" },
           "5%": { transform: "rotate(14deg)" },
@@ -104,6 +114,8 @@ export default {
       },
       animation: {
         "bell-ring": "bell-ring 3s ease-in-out infinite",
+        "chat-open": "chat-open 240ms cubic-bezier(0.32, 0.72, 0, 1) backwards",
+        "tab-in": "tab-in 240ms cubic-bezier(0.32, 0.72, 0, 1) backwards",
       },
       colors: palettes.base,
       backgroundColor: { ...palettes.bg, white: ref("--c-bg-white") },
