@@ -78,6 +78,19 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-11-30",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Bot com assistente de IA: o cliente recebe só as boas-vindas cadastradas no bot. A IA não manda outra apresentação e espera o cliente responder, mesmo quando ele manda duas mensagens seguidas no começo.",
+      },
+      {
+        kind: "fixed",
+        text: "Assistente de IA responde mais rápido e mostra \"digitando...\" para o cliente enquanto prepara a resposta (conexões por QR Code).",
+      },
+    ],
+  },
+  {
     date: "2026-11-29",
     changes: [
       {
