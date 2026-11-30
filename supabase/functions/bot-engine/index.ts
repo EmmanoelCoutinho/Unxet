@@ -4,7 +4,8 @@ import { timingSafeEqual } from "../_shared/security.ts";
 import { clinicHasFeature } from "../_shared/plan.ts";
 import { classifyUnmatchedInput } from "../_shared/botInput.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
-import { AI_TOOL_END, AI_TOOL_TRANSFER, aiUsageNotification, buildChatTurns, buildSystemPrompt } from "../_shared/aiAssistant.ts";
+import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildSystemPrompt, remainingQuietMs } from "../_shared/aiAssistant.ts";
+import { runInBackground } from "../_shared/transcription.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, buildAgendaPrompt, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
@@ -39,7 +40,41 @@ const BATCH_QUIET_MS = 4000;
 // Mensagens do cliente com até esse intervalo contam como uma sequência
 const BURST_WINDOW_MS = 15000;
 const MAX_BATCH_MESSAGES = 20;
+// "Digitando..." no WhatsApp do cliente enquanto a IA prepara a resposta
+const AI_TYPING_MS = 15000;
 const UNRECOGNIZED_HANDOFF_TEXT = "Certo! Vou encaminhar sua mensagem para um de nossos atendentes. Aguarde um momento, por favor.";
+/** Tarefa que não precisa atrasar a resposta ao cliente. */ function background(task) {
+  runInBackground(Promise.resolve(task).catch((err)=>console.error("background task error:", err)));
+}
+/**
+ * Mostra "digitando..." para o cliente (só Evolution). Não espera a Evolution
+ * terminar: ela só responde depois do tempo do aviso.
+ */ function showTyping(channelConnection, phone) {
+  if (channelConnection?.provider !== "evolution") return;
+  const apiUrl = String(channelConnection.evolution_api_url ?? "").trim().replace(/\/$/, "");
+  const apiKey = String(channelConnection.evolution_api_key ?? "").trim();
+  const instanceName = String(channelConnection.session_name ?? "").trim();
+  const number = String(phone ?? "").replace(/\D/g, "");
+  if (!apiUrl || !apiKey || !instanceName || !number) return;
+  background(fetch(`${apiUrl}/chat/sendPresence/${encodeURIComponent(instanceName)}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: apiKey
+    },
+    body: JSON.stringify({
+      number,
+      presence: "composing",
+      delay: AI_TYPING_MS
+    }),
+    signal: AbortSignal.timeout(3000)
+  }).then((resp)=>{
+    if (!resp.ok) console.warn("showTyping: Evolution respondeu", resp.status);
+  }).catch((err)=>{
+    // Sem resposta em 3 s é o esperado (a Evolution segura até o fim do aviso)
+    if (err?.name !== "TimeoutError") console.warn("showTyping error:", err?.message ?? err);
+  }));
+}
 function logStep(step, meta) {
   console.log(`[bot-engine] ${step}`, meta ? JSON.stringify(meta, null, 2) : "");
 }
@@ -68,7 +103,16 @@ async function handleRequest(req) {
       });
     }
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-    const inboundMessage = await getMessageById(supabase, body.messageId, body.conversationId);
+    // Consultas que não dependem umas das outras vão juntas: cada ida ao banco
+    // uma de cada vez atrasava a resposta do bot
+    const [inboundMessage, conversation, channelConnection, hasBots, binding, inboundCount] = await Promise.all([
+      getMessageById(supabase, body.messageId, body.conversationId),
+      getConversation(supabase, body.clinicId, body.conversationId),
+      getChannelConnection(supabase, body.clinicId, body.channelConnectionId),
+      clinicHasFeature(supabase, body.clinicId, "bots"),
+      getActiveBinding(supabase, body.clinicId, body.channelConnectionId),
+      getInboundCount(supabase, body.conversationId)
+    ]);
     if (!inboundMessage) {
       return json(404, {
         error: "Inbound message not found"
@@ -79,7 +123,6 @@ async function handleRequest(req) {
         error: "messageId is not inbound"
       });
     }
-    const conversation = await getConversation(supabase, body.clinicId, body.conversationId);
     if (!conversation) {
       return json(404, {
         error: "Conversation not found"
@@ -96,27 +139,29 @@ async function handleRequest(req) {
         error: "channelConnectionId does not match conversation"
       });
     }
-    const contact = await getContact(supabase, conversation.contact_id);
+    const [contact, bot, prefetchedSession] = await Promise.all([
+      getContact(supabase, conversation.contact_id),
+      binding ? getBot(supabase, body.clinicId, binding.bot_id) : null,
+      binding ? getActiveSession(supabase, body.conversationId, binding.bot_id, body.channelConnectionId) : null
+    ]);
     if (!contact?.phone) {
       return json(400, {
         error: "Contact phone not found"
       });
     }
-    const channelConnection = await getChannelConnection(supabase, body.clinicId, body.channelConnectionId);
     if (!channelConnection) {
       return json(404, {
         error: "Channel connection not found"
       });
     }
     // Plano sem bots (ex.: rebaixado): o bot antigo para de responder
-    if (!await clinicHasFeature(supabase, body.clinicId, "bots")) {
+    if (!hasBots) {
       await revealConversation(supabase, body.conversationId);
       return json(200, {
         ok: true,
         skipped: "plan_without_bots"
       });
     }
-    const binding = await getActiveBinding(supabase, body.clinicId, body.channelConnectionId);
     if (!binding) {
       await revealConversation(supabase, body.conversationId);
       return json(200, {
@@ -124,7 +169,6 @@ async function handleRequest(req) {
         skipped: "no_active_binding"
       });
     }
-    const bot = await getBot(supabase, body.clinicId, binding.bot_id);
     if (!bot) {
       await revealConversation(supabase, body.conversationId);
       return json(200, {
@@ -147,11 +191,10 @@ async function handleRequest(req) {
       inboundMessage.text
     ].map((value)=>String(value ?? "").trim()).filter(Boolean);
     const selectedOptionValue = String(body.interactive?.selectedId ?? body.interactive?.selectedTitle ?? body.text ?? inboundMessage.text ?? "").trim();
-    const inboundCount = await getInboundCount(supabase, body.conversationId);
     // Falha na contagem (null) não pode ser lida como "primeira mensagem"
     const isFirstInbound = inboundCount !== null && inboundCount <= 1;
     const reopenedFromClosed = body.reopenedFromClosed === true;
-    let activeSession = await getActiveSession(supabase, body.conversationId, bot.id, body.channelConnectionId);
+    let activeSession = prefetchedSession;
     if (activeSession && isSessionExpired(activeSession, bot)) {
       await insertBotEvent(supabase, {
         clinicId: body.clinicId,
@@ -343,7 +386,10 @@ async function handleRequest(req) {
         skipped: "no_active_session"
       });
     }
-    const currentNode = activeSession.current_node_id ? await getNodeById(supabase, body.clinicId, activeSession.current_node_id) : null;
+    const [currentNode] = await Promise.all([
+      activeSession.current_node_id ? getNodeById(supabase, body.clinicId, activeSession.current_node_id) : null,
+      touchSession(supabase, activeSession.id)
+    ]);
     if (!currentNode) {
       await revealConversation(supabase, body.conversationId);
       return json(200, {
@@ -351,7 +397,6 @@ async function handleRequest(req) {
         skipped: "session_current_node_not_found"
       });
     }
-    await touchSession(supabase, activeSession.id);
     if (currentNode.node_type === "ai") {
       // Mensagem escrita antes das boas-vindas chegarem (ex.: "Oi" logo depois
       // da primeira): as boas-vindas já respondem a ela. Sem isto a IA se
@@ -390,6 +435,7 @@ async function handleRequest(req) {
         conversationId: body.conversationId,
         channelConnectionId: body.channelConnectionId,
         bot,
+        contact,
         channelConnection,
         session: activeSession,
         node: currentNode,
@@ -775,7 +821,7 @@ async function getContact(supabase, contactId) {
   return data ?? null;
 }
 async function getChannelConnection(supabase, clinicId, channelConnectionId) {
-  const { data, error } = await supabase.from("channel_connections").select("id, clinic_id, provider, channel, meta_phone_number_id, access_token").eq("id", channelConnectionId).eq("clinic_id", clinicId).maybeSingle();
+  const { data, error } = await supabase.from("channel_connections").select("id, clinic_id, provider, channel, meta_phone_number_id, access_token, session_name, evolution_api_url, evolution_api_key").eq("id", channelConnectionId).eq("clinic_id", clinicId).maybeSingle();
   if (error) {
     console.error("getChannelConnection error:", error);
     return null;
@@ -987,7 +1033,9 @@ function buildInteractiveMenuPayload(node, options) {
  * mensagem mais nova, a execução dela responde por todas.
  */ async function waitForCustomerPause(params) {
   const { supabase, conversationId, session, inboundMessage } = params;
-  await sleep(BATCH_QUIET_MS);
+  // Desconta o tempo que a mensagem levou para chegar até aqui
+  const waitMs = remainingQuietMs(aiQuietMs(inboundMessage), inboundMessage.created_at);
+  if (waitMs > 0) await sleep(waitMs);
   const { data: newer, error } = await supabase.from("messages").select("id").eq("conversation_id", conversationId).eq("direction", DIRECTION_INBOUND).gt("created_at", inboundMessage.created_at).limit(1);
   if (error) {
     console.error("waitForCustomerPause newer message error:", error);
@@ -1189,6 +1237,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
  * para a equipe em vez de deixar o cliente sem resposta.
  */ async function runAiReply(params) {
   const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node, claimedAt } = params;
+  showTyping(channelConnection, params.contact?.phone);
   const nodeContext = {
     nodeId: node.id,
     nodeKey: node.node_key,
@@ -1262,11 +1311,12 @@ async function recordAiTokens(supabase, clinicId, usage) {
     console.error("runAiReply: ANTHROPIC_API_KEY não configurada");
     return handoff("ai_not_configured", UNRECOGNIZED_HANDOFF_TEXT);
   }
-  const [settings, companyName, departmentName, history] = await Promise.all([
+  const [settings, companyName, departmentName, history, repliesSoFar] = await Promise.all([
     getAiSettings(supabase, clinicId),
     getClinicName(supabase, clinicId),
     getDepartmentName(supabase, clinicId, node.ai_handoff_department_id),
-    getAiHistory(supabase, conversationId, session.started_at, params.claimedAt ?? null)
+    getAiHistory(supabase, conversationId, session.started_at, params.claimedAt ?? null),
+    countAiReplies(supabase, conversationId, session.id)
   ]);
   const turns = buildChatTurns(history);
   // Nada do cliente para responder: não gasta resposta do mês
@@ -1274,7 +1324,6 @@ async function recordAiTokens(supabase, clinicId, usage) {
   // Limite de respostas com o mesmo cliente neste atendimento: passa para a
   // equipe com um aviso educado, sem gastar resposta do mês
   const maxReplies = Number(settings?.max_replies_per_conversation) || AI_DEFAULT_MAX_REPLIES_PER_CONVERSATION;
-  const repliesSoFar = await countAiReplies(supabase, conversationId, session.id);
   if (repliesSoFar >= maxReplies) {
     logStep("ai_conversation_limit", {
       conversationId,
@@ -1294,7 +1343,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
     });
     return handoff("ai_unavailable", UNRECOGNIZED_HANDOFF_TEXT);
   }
-  await notifyAiUsage(supabase, clinicId);
+  background(notifyAiUsage(supabase, clinicId));
   let system = buildSystemPrompt({
     companyName,
     settings,
@@ -1345,7 +1394,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
       if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) return;
       return handoff("ai_error", UNRECOGNIZED_HANDOFF_TEXT);
     }
-    await recordAiTokens(supabase, clinicId, response.usage);
+    background(recordAiTokens(supabase, clinicId, response.usage));
     logStep("ai_response", {
       conversationId,
       model: response.model,
