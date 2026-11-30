@@ -319,7 +319,9 @@ async function handleRequest(req) {
         session: activeSession,
         node: rootNode,
         // IA sem mensagem de abertura responde já à primeira mensagem do cliente
-        aiInboundAt: inboundMessage.created_at
+        aiInboundAt: inboundMessage.created_at,
+        // Boas-vindas do bot já saíram: a etapa de IA só espera a resposta
+        greeted: Boolean(bot.start_message?.trim())
       });
       return json(200, {
         ok: true,
@@ -1445,6 +1447,15 @@ async function executeNode(params) {
   const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node } = params;
   await updateSessionNode(supabase, session.id, node.id);
   if (node.node_type === "ai") {
+    // O bot acabou de mandar as boas-vindas cadastradas: a etapa de IA não
+    // manda outra (nem a mensagem de abertura, nem uma resposta da IA). Só
+    // espera o cliente responder.
+    if (params.greeted) {
+      if (params.aiInboundAt) {
+        await claimInboundForSession(supabase, session.id, params.aiInboundAt);
+      }
+      return;
+    }
     // Com mensagem de abertura, a IA espera o cliente responder
     if (node.message?.trim()) {
       await sendBotText({
