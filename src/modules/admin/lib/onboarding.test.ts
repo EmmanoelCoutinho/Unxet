@@ -64,15 +64,6 @@ describe("validateExtraAccounts", () => {
     ).toBeNull();
   });
 
-  it("barra o e-mail da conta de implantação nas outras contas", () => {
-    expect(
-      validateExtraAccounts("", [{ name: "Ana", email: "Imp@unxet.com.br" }], null, {
-        hasFirstUser: false,
-        implementationEmail: "imp@unxet.com.br",
-      }),
-    ).toBe("Conta 1: o e-mail imp@unxet.com.br já está na lista.");
-  });
-
   it("exige nome e e-mail válido", () => {
     expect(
       validateExtraAccounts("d@e.com", [{ name: " ", email: "a@e.com" }], null),

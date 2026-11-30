@@ -19,16 +19,44 @@ export const generateTemporaryPassword = (length = 16) => {
   return out;
 };
 
-/** Cria a conta no Auth já confirmada, sem e-mail de convite. */
-export const createImplementationUser = async (admin, name: string, email: string) => {
+const DOMAIN = "unxet.com.br";
+const MAX_ATTEMPTS = 5;
+
+/** E-mail de login: implantacao+empresa@unxet.com.br (o sufixo evita repetição). */
+export const implementationEmail = (clinicName: string, suffix = "") => {
+  const slug = clinicName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 30);
+  return `implantacao+${[slug || "empresa", suffix].filter(Boolean).join("-")}@${DOMAIN}`;
+};
+
+/**
+ * Cria a conta no Auth já confirmada, sem e-mail de convite. O e-mail é gerado
+ * pelo nome da empresa; se já existir (empresas com o mesmo nome), ganha um
+ * sufixo.
+ */
+export const createImplementationUser = async (admin, name: string, clinicName: string) => {
   const password = generateTemporaryPassword();
-  const { data, error } = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-    user_metadata: { name, role: "admin" }
-  });
-  return { userId: data?.user?.id ?? null, password, error };
+  let error = null;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const email = implementationEmail(
+      clinicName,
+      attempt === 0 ? "" : crypto.randomUUID().slice(0, 4)
+    );
+    const result = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { name, role: "admin" }
+    });
+    error = result.error;
+    if (!error) return { userId: result.data?.user?.id ?? null, email, password, error };
+    if (error.code !== "email_exists" && !/already.*registered/i.test(error.message ?? "")) break;
+  }
+  return { userId: null, email: null, password, error };
 };
 
 /** Avisa os aparelhos em que a pessoa está logada: o app confere a sessão e desloga. */

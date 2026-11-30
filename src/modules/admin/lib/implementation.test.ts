@@ -1,17 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { implementationDays, suggestImplementationEmail } from "./implementation";
-
-describe("suggestImplementationEmail", () => {
-  it("tira acentos, espaços e símbolos do nome da empresa", () => {
-    expect(suggestImplementationEmail("Clínica São João & Cia.")).toBe(
-      "implantacao+clinicasaojoaocia@unxet.com.br",
-    );
-  });
-
-  it("sem nome, não sugere nada", () => {
-    expect(suggestImplementationEmail(" & ")).toBe("");
-  });
-});
+import { implementationDays } from "./implementation";
 
 describe("implementationDays", () => {
   it("conta os dias completos", () => {

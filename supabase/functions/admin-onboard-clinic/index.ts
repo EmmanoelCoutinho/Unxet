@@ -13,8 +13,8 @@
  *   que entram na Recepção. O total de contas respeita o limite de atendentes
  *   do plano escolhido.
  * - Pode criar também a conta de implantação (implementation), para quem da
- *   Unxet vai implantar: já nasce com senha, devolvida uma única vez, e não
- *   ocupa vaga do plano. Com ela, o primeiro usuário é opcional.
+ *   Unxet vai implantar: o e-mail e a senha são gerados aqui, a senha é devolvida
+ *   uma única vez, e a conta não ocupa vaga do plano. Com ela, o primeiro usuário é opcional.
  * - Se a criação da empresa falhar, as contas recém-convidadas são excluídas
  *   para nenhum e-mail ficar preso a um cadastro pela metade.
  */
@@ -100,15 +100,11 @@ serve(async (req) => {
     // Conta de implantação (opcional)
     const implementation = body?.implementation
       ? {
-        name: body.implementation.name?.toString().trim() ?? "",
-        email: body.implementation.email?.toString().trim().toLowerCase() ?? ""
+        name: body.implementation.name?.toString().trim() ?? ""
       }
       : null;
     if (implementation && !implementation.name) {
       return json(400, { error: "Informe o nome da conta de implantação" });
-    }
-    if (implementation && !isValidEmail(implementation.email)) {
-      return json(400, { error: "Informe um e-mail válido para a conta de implantação" });
     }
     // Com a conta de implantação, o primeiro usuário pode ficar para depois
     const hasFirstUser = !implementation || Boolean(userName || email);
@@ -151,10 +147,7 @@ serve(async (req) => {
       return json(400, { error: "Lista de contas inválida" });
     }
     const extraUsers = [];
-    const seenEmails = new Set([email, implementation?.email].filter(Boolean));
-    if (implementation && implementation.email === email) {
-      return json(400, { error: "A conta de implantação precisa de um e-mail diferente do primeiro usuário" });
-    }
+    const seenEmails = new Set([email].filter(Boolean));
     for (const item of rawExtra) {
       const extraName = item?.name?.toString().trim() ?? "";
       const extraEmail = item?.email?.toString().trim().toLowerCase() ?? "";
@@ -208,7 +201,7 @@ serve(async (req) => {
     // Cada conta pertence a uma única empresa. Conta ativa o próprio Auth recusa,
     // mas um convite ainda não aceito seria reenviado e devolveria a MESMA conta:
     // barramos aqui para não mexer em quem já é de outra empresa.
-    for (const account of [...accounts, ...(implementation ? [implementation] : [])]) {
+    for (const account of accounts) {
       const { data: existingByEmail, error: existingErr } = await admin
         .from("clinic_users")
         .select("user_id")
@@ -276,18 +269,16 @@ serve(async (req) => {
     // Por último: se um convite falhar, a conta de implantação nem é criada
     let implementationPassword: string | null = null;
     if (implementation) {
-      const { userId, password, error: createErr } =
-        await createImplementationUser(admin, implementation.name, implementation.email);
+      const { userId, email: generatedEmail, password, error: createErr } =
+        await createImplementationUser(admin, implementation.name, clinicName);
       if (createErr || !userId) {
         log("implementation_user_failed", { error: createErr?.message });
         await rollbackInvites();
-        return json(400, {
-          error: createErr?.message ?? "Não foi possível criar a conta de implantação",
-          email: implementation.email
-        });
+        return json(500, { error: "Não foi possível criar a conta de implantação. Nada foi criado." });
       }
       invitedIds.push(userId);
       implementation.user_id = userId;
+      implementation.email = generatedEmail;
       implementationPassword = password;
     }
 

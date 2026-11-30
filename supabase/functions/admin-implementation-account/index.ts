@@ -5,7 +5,8 @@
  * painel da Unxet. Somente administradores da plataforma podem chamar.
  *
  * action:
- * - create: cria a conta numa empresa que já existe e devolve a senha;
+ * - create: cria a conta numa empresa que já existe e devolve o e-mail e a
+ *   senha gerados;
  * - reset_password: gera outra senha temporária;
  * - end: encerra (platform_end_implementation) e exclui a conta do Auth de
  *   forma lógica, o que libera o e-mail e preserva o histórico.
@@ -81,33 +82,23 @@ serve(async (req) => {
 
     if (action === "create") {
       const name = body?.name?.toString().trim();
-      const email = body?.email?.toString().trim().toLowerCase();
       if (!name) return json(400, { error: "Informe o nome" });
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return json(400, { error: "Informe um e-mail válido" });
-      }
       if (current) {
         return json(409, { error: "A empresa já tem uma conta de implantação." });
       }
       const { data: clinic, error: clinicErr } = await admin
         .from("clinics")
-        .select("id")
+        .select("id, name")
         .eq("id", clinicId)
         .maybeSingle();
       if (clinicErr) return json(500, { error: clinicErr.message });
       if (!clinic) return json(404, { error: "Empresa não encontrada" });
 
-      // E-mail já cadastrado (nesta ou em outra empresa) o próprio Auth recusa
-      const { userId, password, error: createErr } =
-        await createImplementationUser(admin, name, email);
+      const { userId, email, password, error: createErr } =
+        await createImplementationUser(admin, name, clinic.name ?? "");
       if (createErr || !userId) {
         log("create_user_failed", { clinicId, error: createErr?.message });
-        const taken = /already.*registered/i.test(createErr?.message ?? "");
-        return json(taken ? 409 : 400, {
-          error: taken
-            ? `O e-mail ${email} já tem uma conta no sistema. Use outro para esta empresa.`
-            : createErr?.message ?? "Não foi possível criar a conta"
-        });
+        return json(500, { error: "Não foi possível criar a conta de implantação." });
       }
       const { error: addErr } = await admin.rpc("platform_add_implementation", {
         p_clinic_id: clinicId,
