@@ -1,4 +1,4 @@
-import React, { FormEvent, useEffect, useState } from "react";
+import React, { FormEvent, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { Card } from "../../../components/ui/Card";
@@ -24,6 +24,8 @@ import {
   WHATSAPP_ADDON_MAX,
   WHATSAPP_ADDON_MIN,
 } from "../lib/subscriptions";
+import { ImplementationCredentialsBox } from "../components/ImplementationCredentialsBox";
+import type { ImplementationCredentials } from "../lib/implementation";
 import { WhatsappAddonField } from "../components/WhatsappAddonField";
 import {
   remainingExtraSlots,
@@ -38,6 +40,7 @@ type OnboardedClinic = {
   userName: string;
   email: string;
   extraEmails: string[];
+  implementation: ImplementationCredentials | null;
 };
 
 type PlanLimit = { code: PlanCode; name: string; max_attendants: number | null };
@@ -93,7 +96,11 @@ export const OnboardingPage: React.FC = () => {
     String(WHATSAPP_ADDON_DEFAULT),
   );
   const [extraAccounts, setExtraAccounts] = useState<ExtraAccountDraft[]>([]);
+  const [implementationEnabled, setImplementationEnabled] = useState(false);
+  const [implementationName, setImplementationName] =
+    useState("Implantação Unxet");
   const [plans, setPlans] = useState<PlanLimit[]>([]);
+  const resultRef = useRef<HTMLDivElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<OnboardedClinic | null>(null);
 
@@ -118,9 +125,17 @@ export const OnboardingPage: React.FC = () => {
 
   const selectedPlan = plans.find((p) => p.code === planCode) ?? null;
   const maxAccounts = selectedPlan?.max_attendants ?? null;
-  const remainingSlots = remainingExtraSlots(maxAccounts, extraAccounts.length);
+  // Com a conta de implantação, o primeiro usuário pode ser convidado depois
+  const hasFirstUser =
+    !implementationEnabled || Boolean(userName.trim() || email.trim());
+  const firstUserSlots = hasFirstUser ? 1 : 0;
+  const remainingSlots = remainingExtraSlots(
+    maxAccounts,
+    extraAccounts.length,
+    hasFirstUser,
+  );
   const overLimit =
-    maxAccounts !== null && 1 + extraAccounts.length > maxAccounts;
+    maxAccounts !== null && firstUserSlots + extraAccounts.length > maxAccounts;
 
   const updateExtraAccount = (key: string, patch: Partial<ExtraAccountDraft>) =>
     setExtraAccounts((list) =>
@@ -135,8 +150,22 @@ export const OnboardingPage: React.FC = () => {
       userName: userName.trim(),
       email: email.trim().toLowerCase(),
     };
-    if (!payload.clinicName || !payload.userName || !payload.email) {
-      toast.error("Preencha todos os campos.");
+    if (
+      !payload.clinicName ||
+      (hasFirstUser && (!payload.userName || !payload.email))
+    ) {
+      toast.error(
+        implementationEnabled
+          ? "Preencha o nome e o e-mail do primeiro usuário, ou deixe os dois em branco."
+          : "Preencha todos os campos.",
+      );
+      return;
+    }
+    const implementation = implementationEnabled
+      ? { name: implementationName.trim() }
+      : null;
+    if (implementation && !implementation.name) {
+      toast.error("Preencha o nome da conta de implantação.");
       return;
     }
     const priceValue = parseMoney(price);
@@ -155,6 +184,7 @@ export const OnboardingPage: React.FC = () => {
       payload.email,
       extraAccounts,
       selectedPlan,
+      { hasFirstUser },
     );
     if (extrasError) {
       toast.error(extrasError);
@@ -168,7 +198,7 @@ export const OnboardingPage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      const { error } = await adminSupabase.functions.invoke(
+      const { data, error } = await adminSupabase.functions.invoke(
         "admin-onboard-clinic",
         {
           body: {
@@ -182,6 +212,7 @@ export const OnboardingPage: React.FC = () => {
             price: priceValue,
             whatsapp_numbers_addon: addonValue,
             extra_users: extraUsers,
+            implementation,
             redirect_to: getAuthCallbackUrl(),
           },
         },
@@ -191,6 +222,7 @@ export const OnboardingPage: React.FC = () => {
       setCreated({
         ...payload,
         extraEmails: extraUsers.map((account) => account.email),
+        implementation: data?.implementation ?? null,
       });
       setClinicName("");
       setUserName("");
@@ -203,6 +235,12 @@ export const OnboardingPage: React.FC = () => {
       setAddonEnabled(false);
       setAddonQuantity(String(WHATSAPP_ADDON_DEFAULT));
       setExtraAccounts([]);
+      setImplementationEnabled(false);
+      setImplementationName("Implantação Unxet");
+      // O formulário é longo: volta ao topo, onde está a senha
+      requestAnimationFrame(() =>
+        resultRef.current?.scrollIntoView({ block: "center" }),
+      );
     } catch (err) {
       toast.error(await getOnboardErrorMessage(err));
     } finally {
@@ -218,22 +256,33 @@ export const OnboardingPage: React.FC = () => {
           Cadastre uma nova empresa, o primeiro usuário dela e, se o cliente
           pediu, as outras contas. O departamento Recepção é criado como padrão
           e todas as contas já fazem parte dele; o primeiro usuário entra como
-          administrador da empresa.
+          administrador da empresa. Com a conta de implantação, o primeiro
+          usuário é opcional.
         </p>
       </div>
 
       {created && (
-        <div className="flex gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div
+          ref={resultRef}
+          className="flex gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+        >
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="font-medium">
               Empresa {created.clinicName} criada com sucesso no plano{" "}
               {PLAN_NAMES[created.planCode]}.
             </p>
-            <p className="mt-1">
-              Enviamos um convite para {created.email}. {created.userName}{" "}
-              define a senha pelo link do e-mail e já pode entrar no sistema.
-            </p>
+            {created.email ? (
+              <p className="mt-1">
+                Enviamos um convite para {created.email}. {created.userName}{" "}
+                define a senha pelo link do e-mail e já pode entrar no sistema.
+              </p>
+            ) : (
+              <p className="mt-1">
+                Convide o administrador da empresa pela tela Atendentes antes
+                de encerrar a implantação.
+              </p>
+            )}
             {created.extraEmails.length > 0 && (
               <p className="mt-1">
                 Também convidamos{" "}
@@ -242,6 +291,11 @@ export const OnboardingPage: React.FC = () => {
                   : `${created.extraEmails.length} contas: ${created.extraEmails.join(", ")}`}
                 .
               </p>
+            )}
+            {created.implementation && (
+              <div className="mt-3">
+                <ImplementationCredentialsBox {...created.implementation} />
+              </div>
             )}
           </div>
         </div>
@@ -360,7 +414,45 @@ export const OnboardingPage: React.FC = () => {
 
           <fieldset className="space-y-4">
             <legend className="text-sm font-semibold uppercase tracking-wide text-gray-500">
-              Primeiro usuário
+              Implantação
+            </legend>
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={implementationEnabled}
+                onChange={(e) => setImplementationEnabled(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#003366] focus:ring-[#0A84FF]"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-gray-900">
+                  Criar conta de implantação
+                </span>
+                <span className="block text-xs text-gray-500">
+                  Um administrador da Unxet para configurar a empresa, com senha
+                  na hora. Não ocupa vaga do plano, e o cliente vê a conta em
+                  Atendentes. Apague em Assinantes quando terminar.
+                </span>
+              </span>
+            </label>
+            {implementationEnabled && (
+              <>
+                <Input
+                  label="Nome de quem vai implantar"
+                  value={implementationName}
+                  onChange={(e) => setImplementationName(e.target.value)}
+                  maxLength={120}
+                  required
+                />
+                <p className="text-xs text-gray-500">
+                  O e-mail e a senha de acesso são gerados ao criar a empresa.
+                </p>
+              </>
+            )}
+          </fieldset>
+
+          <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+              Primeiro usuário{implementationEnabled ? " (opcional)" : ""}
             </legend>
             <Input
               label="Nome"
@@ -368,7 +460,7 @@ export const OnboardingPage: React.FC = () => {
               value={userName}
               onChange={(e) => setUserName(e.target.value)}
               maxLength={120}
-              required
+              required={hasFirstUser}
             />
             <Input
               label="E-mail"
@@ -376,10 +468,12 @@ export const OnboardingPage: React.FC = () => {
               placeholder="pessoa@empresa.com.br"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              required
+              required={hasFirstUser}
             />
             <p className="text-xs text-gray-500">
-              A pessoa recebe um e-mail com o link para definir a própria senha.
+              {implementationEnabled
+                ? "Deixe em branco para convidar depois, pela tela Atendentes. Se preencher, a pessoa recebe o convite agora."
+                : "A pessoa recebe um e-mail com o link para definir a própria senha."}
             </p>
           </fieldset>
 
@@ -392,9 +486,9 @@ export const OnboardingPage: React.FC = () => {
                 ? selectedPlan
                   ? `O plano ${selectedPlan.name} não tem limite de contas. Cada pessoa recebe o próprio convite por e-mail.`
                   : "Cada pessoa recebe o próprio convite por e-mail."
-                : `O plano ${selectedPlan?.name ?? PLAN_NAMES[planCode]} permite até ${maxAccounts} contas, contando o primeiro usuário. ${
+                : `O plano ${selectedPlan?.name ?? PLAN_NAMES[planCode]} permite até ${maxAccounts} contas${hasFirstUser ? ", contando o primeiro usuário" : ""}. ${
                     overLimit
-                      ? `Remova ${1 + extraAccounts.length - maxAccounts} para continuar ou escolha outro plano.`
+                      ? `Remova ${firstUserSlots + extraAccounts.length - maxAccounts} para continuar ou escolha outro plano.`
                       : remainingSlots === 0
                         ? "Todas as vagas estão em uso."
                         : `Ainda ${remainingSlots === 1 ? "cabe 1" : `cabem ${remainingSlots}`}.`
@@ -402,7 +496,7 @@ export const OnboardingPage: React.FC = () => {
             </p>
 
             {extraAccounts.map((account, index) => {
-              const beyondPlan = maxAccounts !== null && index + 2 > maxAccounts;
+              const beyondPlan = maxAccounts !== null && index + 1 + firstUserSlots > maxAccounts;
               return (
                 <div
                   key={account.key}
@@ -413,7 +507,7 @@ export const OnboardingPage: React.FC = () => {
                 >
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-sm font-medium text-gray-700">
-                      Conta {index + 2}
+                      Conta {index + 1 + firstUserSlots}
                       {beyondPlan && (
                         <span className="ml-2 text-xs font-normal text-red-600">
                           fora do limite do plano
@@ -428,7 +522,7 @@ export const OnboardingPage: React.FC = () => {
                         )
                       }
                       className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-red-600"
-                      aria-label={`Remover conta ${index + 2}`}
+                      aria-label={`Remover conta ${index + 1 + firstUserSlots}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       Remover

@@ -8,6 +8,7 @@ import {
   Pencil,
   RefreshCw,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
 import { toast } from "react-toastify";
@@ -55,6 +56,8 @@ import {
   type SubscriptionPayment,
 } from "../lib/subscriptions";
 import { WhatsappAddonField } from "../components/WhatsappAddonField";
+import { ImplementationDialog } from "../components/ImplementationDialog";
+import { IMPLEMENTATION_LONG_DAYS, implementationDays } from "../lib/implementation";
 import { ExtraAttendantsField } from "../components/ExtraAttendantsField";
 
 const STATUSES = Object.keys(
@@ -1016,13 +1019,48 @@ const DeleteClinicModal = ({
   );
 };
 
+const ImplementationNotice = ({
+  account,
+}: {
+  account: NonNullable<SubscriberRow["implementation"]>;
+}) => {
+  const days = implementationDays(account.since);
+  const long = days >= IMPLEMENTATION_LONG_DAYS;
+  return (
+    <div
+      className={[
+        "mt-3 flex gap-2 rounded-lg border px-3 py-2 text-sm",
+        long
+          ? "border-amber-200 bg-amber-50 text-amber-800"
+          : "border-blue-200 bg-blue-50 text-blue-800",
+      ].join(" ")}
+    >
+      <Wrench className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="min-w-0">
+        Implantação em andamento desde {formatDate(account.since)} ·{" "}
+        <span className="break-all">{account.email}</span>
+        {long &&
+          `. Já são ${days} dias: se terminou, encerre para a conta não continuar lendo as conversas.`}
+      </span>
+    </div>
+  );
+};
+
 type QuickFilter =
-  "all" | "overdue" | "soon" | "past_due" | "suspended" | "trial" | "alerts";
+  | "all"
+  | "overdue"
+  | "soon"
+  | "past_due"
+  | "suspended"
+  | "trial"
+  | "alerts"
+  | "implementation";
 
 type Dialog =
   | { kind: "edit"; clinic: SubscriberRow }
   | { kind: "payment"; clinic: SubscriberRow }
   | { kind: "history"; clinic: SubscriberRow }
+  | { kind: "implementation"; clinic: SubscriberRow }
   | { kind: "delete"; clinic: SubscriberRow };
 
 export const SubscribersPage: React.FC = () => {
@@ -1069,6 +1107,7 @@ export const SubscribersPage: React.FC = () => {
       suspended: rows.filter((row) => row.clinic.status === "suspended").length,
       trial: rows.filter((row) => row.clinic.status === "trial").length,
       alerts: rows.filter((row) => row.alerts.length > 0).length,
+      implementation: rows.filter((row) => row.clinic.implementation).length,
     }),
     [rows],
   );
@@ -1092,6 +1131,8 @@ export const SubscribersPage: React.FC = () => {
           return row.clinic.status === "trial";
         case "alerts":
           return row.alerts.length > 0;
+        case "implementation":
+          return Boolean(row.clinic.implementation);
         default:
           return true;
       }
@@ -1200,6 +1241,9 @@ export const SubscribersPage: React.FC = () => {
               <option value="overdue">Vencidas</option>
               <option value="soon">Vencendo</option>
               <option value="alerts">Acima do plano ({counts.alerts})</option>
+              <option value="implementation">
+                Em implantação ({counts.implementation})
+              </option>
             </select>
             <span className="text-sm text-slate-500">
               {plural(visible.length, "empresa", "empresas")}
@@ -1269,6 +1313,17 @@ export const SubscribersPage: React.FC = () => {
                         <Pencil className="h-4 w-4" />
                         Editar
                       </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setDialog({ kind: "implementation", clinic })
+                        }
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <Wrench className="h-4 w-4" />
+                        Implantação
+                      </Button>
                       <button
                         type="button"
                         onClick={() => setDialog({ kind: "delete", clinic })}
@@ -1296,6 +1351,10 @@ export const SubscribersPage: React.FC = () => {
                         continuam chegando.
                       </span>
                     </div>
+                  )}
+
+                  {clinic.implementation && (
+                    <ImplementationNotice account={clinic.implementation} />
                   )}
 
                   <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-5">
@@ -1432,6 +1491,19 @@ export const SubscribersPage: React.FC = () => {
             reload();
           }}
         />
+      )}
+      {dialog?.kind === "implementation" && (
+        <Modal
+          title={dialog.clinic.name}
+          subtitle="Conta de implantação"
+          onClose={() => setDialog(null)}
+        >
+          <ImplementationDialog
+            clinic={dialog.clinic}
+            onClose={() => setDialog(null)}
+            onChanged={reload}
+          />
+        </Modal>
       )}
       {dialog?.kind === "delete" && (
         <DeleteClinicModal

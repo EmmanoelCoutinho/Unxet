@@ -18,21 +18,30 @@ const isValidEmail = (email: string) =>
 export const remainingExtraSlots = (
   maxAttendants: number | null,
   extraCount: number,
-) => (maxAttendants === null ? null : Math.max(0, maxAttendants - 1 - extraCount));
+  hasFirstUser = true,
+) =>
+  maxAttendants === null
+    ? null
+    : Math.max(0, maxAttendants - (hasFirstUser ? 1 : 0) - extraCount);
 
 // Primeiro problema encontrado na lista, ou null se está tudo certo
 export const validateExtraAccounts = (
   firstEmail: string,
   extras: Pick<ExtraAccountDraft, "name" | "email">[],
   plan: { name: string; max_attendants: number | null } | null,
+  // Com a conta de implantação, o primeiro usuário é opcional
+  { hasFirstUser = true } = {},
 ): string | null => {
-  if (plan?.max_attendants != null && 1 + extras.length > plan.max_attendants) {
-    return `O plano ${plan.name} permite até ${plan.max_attendants} contas, contando o primeiro usuário. Remova ${1 + extras.length - plan.max_attendants} ou escolha outro plano.`;
+  const total = (hasFirstUser ? 1 : 0) + extras.length;
+  if (plan?.max_attendants != null && total > plan.max_attendants) {
+    return `O plano ${plan.name} permite até ${plan.max_attendants} contas${hasFirstUser ? ", contando o primeiro usuário" : ""}. Remova ${total - plan.max_attendants} ou escolha outro plano.`;
   }
 
-  const seen = new Set([firstEmail.trim().toLowerCase()]);
+  const seen = new Set(
+    [firstEmail.trim().toLowerCase()].filter(Boolean),
+  );
   for (const [index, extra] of extras.entries()) {
-    const label = `Conta ${index + 2}`;
+    const label = `Conta ${index + (hasFirstUser ? 2 : 1)}`;
     const email = extra.email.trim().toLowerCase();
     if (!extra.name.trim()) return `${label}: informe o nome.`;
     if (!isValidEmail(email)) return `${label}: informe um e-mail válido.`;
