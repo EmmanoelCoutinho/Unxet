@@ -8,6 +8,7 @@ import type { Conversation } from "../../types";
 import { useFloatingChats } from "./FloatingChatsContext";
 import type { FloatingBox } from "./layout";
 import { InternalChatDock } from "../internalChat/dock/InternalChatDock";
+import { useExitAnimation } from "../../hooks/useExitAnimation";
 import {
   internalDockTabOffset,
   useInternalDock,
@@ -199,6 +200,44 @@ const OverflowMenu: React.FC<{
   );
 };
 
+/** Caixa aberta: sobe ao abrir e desce ao minimizar ou fechar. */
+const ExpandedBox: React.FC<{
+  id: string;
+  name: string;
+  onMinimize: () => void;
+  onClose: () => void;
+  onMaximize: () => void;
+}> = ({ id, name, onMinimize, onClose, onMaximize }) => {
+  const { leaving, leave } = useExitAnimation();
+  const close = () => leave(onClose);
+
+  return (
+    <section
+      aria-label={`Conversa com ${name}`}
+      className={[
+        "flex h-[min(560px,calc(100dvh-5.5rem))] w-[400px] origin-bottom-right flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl motion-reduce:animate-none",
+        leaving
+          ? "pointer-events-none animate-chat-close"
+          : "pointer-events-auto animate-chat-open",
+      ].join(" ")}
+    >
+      <BoxErrorBoundary onClose={close}>
+        <ConversationView
+          conversationId={id}
+          variant="floating"
+          onExit={close}
+          windowControls={{
+            onMinimize: () => leave(onMinimize),
+            // Tela cheia: troca de tela na hora, sem esperar a animação
+            onMaximize,
+            onClose: close,
+          }}
+        />
+      </BoxErrorBoundary>
+    </section>
+  );
+};
+
 /**
  * Caixas flutuantes de conversa, no canto inferior direito de qualquer tela
  * do app (computador e tablet). O chat da equipe aberto fica no canto e a
@@ -243,27 +282,17 @@ export function FloatingChatsLayer() {
             onClose={() => close(box.id)}
           />
         ) : (
-          <section
+          <ExpandedBox
             key={box.id}
-            aria-label={`Conversa com ${nameOf(box)}`}
-            className="pointer-events-auto flex h-[min(560px,calc(100dvh-5.5rem))] w-[400px] origin-bottom-right animate-chat-open flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl motion-reduce:animate-none"
-          >
-            <BoxErrorBoundary onClose={() => close(box.id)}>
-              <ConversationView
-                conversationId={box.id}
-                variant="floating"
-                onExit={() => close(box.id)}
-                windowControls={{
-                  onMinimize: () => minimize(box.id),
-                  onMaximize: () => {
-                    close(box.id);
-                    navigate(`/inbox/chat/${box.id}`);
-                  },
-                  onClose: () => close(box.id),
-                }}
-              />
-            </BoxErrorBoundary>
-          </section>
+            id={box.id}
+            name={nameOf(box)}
+            onMinimize={() => minimize(box.id)}
+            onClose={() => close(box.id)}
+            onMaximize={() => {
+              close(box.id);
+              navigate(`/inbox/chat/${box.id}`);
+            }}
+          />
         ),
       )}
 

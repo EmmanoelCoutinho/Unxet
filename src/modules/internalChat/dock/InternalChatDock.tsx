@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronDownIcon,
@@ -15,6 +15,7 @@ import { ThreadList, type ListEntry } from "../components/shared";
 import { formatUnread } from "../utils/format";
 import { ThreadView } from "../components/ThreadView";
 import { useInternalUnreadTotal } from "../hooks/useInternalChat";
+import { useExitAnimation } from "../../../hooks/useExitAnimation";
 import { useInternalChatDirectory } from "../hooks/useInternalChatDirectory";
 import { useInternalDockAvailable } from "./useInternalDockAvailable";
 import {
@@ -68,12 +69,18 @@ const ExpandedDock: React.FC<{ threadId: string | null }> = ({ threadId }) => {
     }
   }, [threadsLoading, active, threadId]);
 
+  // Minimizar desce a janela antes de virar a aba da borda
+  const { leaving, leave } = useExitAnimation();
+  const minimize = () => leave(internalDock.minimize);
+  const minimizeRef = useRef(minimize);
+  minimizeRef.current = minimize;
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         const target = event.target as Node | null;
         if (target && document.getElementById("internal-chat-dock")?.contains(target)) {
-          internalDock.minimize();
+          minimizeRef.current();
         }
       }
     };
@@ -96,7 +103,12 @@ const ExpandedDock: React.FC<{ threadId: string | null }> = ({ threadId }) => {
       id="internal-chat-dock"
       aria-label="Chat da equipe"
       style={{ width: DOCK_EXPANDED_WIDTH }}
-      className="pointer-events-auto flex h-[min(560px,calc(100dvh-5.5rem))] origin-bottom-right animate-chat-open flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl motion-reduce:animate-none"
+      className={[
+        "flex h-[min(560px,calc(100dvh-5.5rem))] origin-bottom-right flex-col overflow-hidden rounded-t-xl border border-b-0 border-gray-200 bg-white shadow-2xl motion-reduce:animate-none",
+        leaving
+          ? "pointer-events-none animate-chat-close"
+          : "pointer-events-auto animate-chat-open",
+      ].join(" ")}
     >
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-gray-200 bg-[#0A84FF] pl-3 pr-1 text-white">
         <MessagesSquareIcon className="h-4 w-4 flex-shrink-0" />
@@ -123,7 +135,7 @@ const ExpandedDock: React.FC<{ threadId: string | null }> = ({ threadId }) => {
           >
             <Maximize2Icon className="h-4 w-4" />
           </IconButton>
-          <IconButton label="Minimizar" onClick={internalDock.minimize}>
+          <IconButton label="Minimizar" onClick={minimize}>
             <ChevronDownIcon className="h-5 w-5" />
           </IconButton>
         </div>
