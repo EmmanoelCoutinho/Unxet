@@ -200,7 +200,7 @@ export const aiUsageNotification = (warning: AiUsageWarning) =>
 // Quanto a IA espera o cliente parar de escrever antes de responder (contado
 // desde que a mensagem chegou). Mensagem que já parece completa (pergunta ou
 // texto longo) espera menos; áudio espera mais, para dar tempo à transcrição.
-export const AI_QUIET_MS = 2000;
+export const AI_QUIET_MS = 3000;
 export const AI_QUIET_COMPLETE_MS = 1000;
 export const AI_QUIET_AUDIO_MS = 4000;
 const COMPLETE_TEXT_LENGTH = 80;
