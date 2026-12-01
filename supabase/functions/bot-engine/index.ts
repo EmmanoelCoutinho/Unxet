@@ -8,7 +8,7 @@ import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildCha
 import { runInBackground } from "../_shared/transcription.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
-import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, buildAgendaClock, buildAgendaPrompt, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
+import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, DEFAULT_TIMEZONE, buildAgendaClock, buildAgendaMemory, buildAgendaPrompt, formatAgendaLog, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const INTERNAL_BOT_SECRET = Deno.env.get("INTERNAL_BOT_SECRET") ?? "";
@@ -1105,6 +1105,21 @@ async function getDepartmentName(supabase, clinicId, departmentId) {
     await sleep(AI_TRANSCRIPT_POLL_MS);
   }
 }
+/** Fuso da empresa (configuração da agenda), mesmo com a agenda desligada. */ async function getClinicTimeZone(supabase, clinicId) {
+  const { data, error } = await supabase.from("agenda_settings").select("timezone").eq("clinic_id", clinicId).maybeSingle();
+  if (error) console.error("getClinicTimeZone error:", error);
+  return String(data?.timezone ?? "") || DEFAULT_TIMEZONE;
+}
+/** Consultas da agenda da última resposta da IA nesta sessão que usou a agenda. */ async function getAgendaMemory(supabase, conversationId, sessionId) {
+  const { data, error } = await supabase.from("messages").select("payload").eq("conversation_id", conversationId).eq("direction", DIRECTION_OUTBOUND).eq("payload->bot->>conversation_bot_session_id", sessionId).not("payload->bot->>ai_agenda_context", "is", null).order("created_at", {
+    ascending: false
+  }).limit(1).maybeSingle();
+  if (error) {
+    console.error("getAgendaMemory error:", error);
+    return null;
+  }
+  return data?.payload?.bot?.ai_agenda_context ?? null;
+}
 async function getAiHistory(supabase, conversationId, sessionStartedAt, claimedAt = null) {
   // A mensagem que abriu a sessão chega antes dela; a que está sendo
   // respondida entra mesmo se a fila de entrada atrasou
@@ -1289,7 +1304,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
     nodeType: "ai"
   };
   // aiReply: resposta escrita pela IA, conta no limite por atendimento
-  const send = (text, aiReply = false)=>sendBotText({
+  // aiContext: consultas da agenda desta resposta, para a próxima lembrar
+  const send = (text, aiReply = false, aiContext = null)=>sendBotText({
       supabase,
       clinicId,
       channelConnectionId,
@@ -1300,7 +1316,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
       session,
       nodeContext: aiReply ? {
         ...nodeContext,
-        aiReply: true
+        aiReply: true,
+        aiContext
       } : nodeContext
     });
   const handoff = async (reason, text, summary = null)=>{
@@ -1357,12 +1374,14 @@ async function recordAiTokens(supabase, clinicId, usage) {
     return handoff("ai_not_configured", UNRECOGNIZED_HANDOFF_TEXT);
   }
   await waitForTranscripts(supabase, conversationId, session.started_at);
-  const [settings, companyName, departmentName, history, repliesSoFar] = await Promise.all([
+  const [settings, companyName, departmentName, history, repliesSoFar, clinicTimeZone, agendaMemory] = await Promise.all([
     getAiSettings(supabase, clinicId),
     getClinicName(supabase, clinicId),
     getDepartmentName(supabase, clinicId, node.ai_handoff_department_id),
     getAiHistory(supabase, conversationId, session.started_at, params.claimedAt ?? null),
-    countAiReplies(supabase, conversationId, session.id)
+    countAiReplies(supabase, conversationId, session.id),
+    getClinicTimeZone(supabase, clinicId),
+    node.ai_agenda_enabled ? getAgendaMemory(supabase, conversationId, session.id) : null
   ]);
   const turns = buildChatTurns(history);
   // Nada do cliente para responder: não gasta resposta do mês
@@ -1400,7 +1419,11 @@ async function recordAiTokens(supabase, clinicId, usage) {
   // ferramentas de horários (só do cliente desta conversa)
   let tools = AI_TOOLS;
   let agendaCtx = null;
-  let clock = null;
+  // Data e hora de agora, mesmo sem agenda ("amanhã", "sexta que vem")
+  let clock = buildAgendaClock({
+    now: new Date(),
+    timeZone: clinicTimeZone
+  });
   if (node.ai_agenda_enabled) {
     try {
       const [catalog, { data: conv }] = await Promise.all([
@@ -1411,10 +1434,13 @@ async function recordAiTokens(supabase, clinicId, usage) {
         services: catalog.services,
         professionals: catalog.professionals
       })}`;
-      clock = buildAgendaClock({
-        now: new Date(),
-        timeZone: catalog.timeZone
-      });
+      clock = [
+        buildAgendaClock({
+          now: new Date(),
+          timeZone: catalog.timeZone
+        }),
+        buildAgendaMemory(agendaMemory)
+      ].filter(Boolean).join("\n\n");
       tools = [
         ...AI_TOOLS,
         ...AGENDA_TOOLS
@@ -1434,6 +1460,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
   const aiTurns = [
     ...turns
   ];
+  const agendaLog = [];
   let response;
   for(let round = 0;; round++){
     try {
@@ -1471,10 +1498,15 @@ async function recordAiTokens(supabase, clinicId, usage) {
         tool: call.name,
         isError: Boolean(outcome.isError)
       });
+      agendaLog.push({
+        name: call.name,
+        input: call.input,
+        result: outcome.result
+      });
       // Aviso na conversa só para a equipe (marcou, desmarcou, confirmou)
-      if (outcome.event) {
-        await insertConversationEvent(supabase, conversationId, outcome.event.type, {
-          ...outcome.event.metadata,
+      for (const event of outcome.events ?? []){
+        await insertConversationEvent(supabase, conversationId, event.type, {
+          ...event.metadata,
           bot_id: bot.id,
           conversation_bot_session_id: session.id
         });
@@ -1518,7 +1550,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
   if (!text) {
     return handoff("ai_empty", AI_TRANSFER_TEXT);
   }
-  await send(text, true);
+  await send(text, true, agendaLog.length > 0 ? formatAgendaLog(agendaLog) : null);
   if (toolUse?.name === AI_TOOL_END) {
     await insertConversationEvent(supabase, conversationId, "bot_flow_ended", {
       bot_id: bot.id,
@@ -2191,6 +2223,9 @@ async function sendBotText(params) {
         node_type: nodeContext.nodeType,
         ...nodeContext.aiReply ? {
           ai_reply: true
+        } : {},
+        ...nodeContext.aiContext ? {
+          ai_agenda_context: nodeContext.aiContext
         } : {}
       }
     },

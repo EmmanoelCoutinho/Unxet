@@ -5,7 +5,9 @@ import {
   AGENDA_TOOL_CANCEL,
   AGENDA_TOOL_SLOTS,
   buildAgendaClock,
+  buildAgendaMemory,
   buildAgendaPrompt,
+  formatAgendaLog,
   formatSlotLabel,
   localIsoToDate,
   parseLocalDate,
@@ -190,7 +192,7 @@ describe("runAgendaTool", () => {
       ends_at: slot.ends_at,
       notes: "primeira vez",
     });
-    expect(out.event?.type).toBe("appointment_booked");
+    expect(out.events?.[0]?.type).toBe("appointment_booked");
   });
 
   it("não marca horário que não veio da consulta", async () => {
@@ -215,6 +217,38 @@ describe("runAgendaTool", () => {
     });
     expect(out.isError).toBe(true);
     expect(out.result).toContain("já tem 3 horários");
+  });
+
+  it("remarca mesmo com o limite de horários: marca o novo e desmarca o antigo", async () => {
+    const OLD = "00000000-0000-4000-8000-0000000000e1";
+    const old = { id: OLD, starts_at: "2026-11-27T17:30:00+00:00", status: "scheduled", professional_id: PRO, service_id: SVC };
+    const fake = fakeSupabase({ slots: [slot], activeCount: 3, appointments: [old] });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_BOOK, {
+      servico_id: SVC,
+      profissional_id: PRO,
+      inicio: "2026-11-28T14:30",
+      observacao: null,
+      remarca_agendamento_id: OLD,
+    });
+    expect(out.isError).toBeFalsy();
+    expect(fake.inserted).toHaveLength(1);
+    expect(fake.updated[0]).toMatchObject({ status: "cancelled", cancel_reason: "Remarcado pelo cliente no WhatsApp" });
+    expect(out.result).toContain("Horário antigo desmarcado");
+    expect(out.events?.map((e) => e.type)).toEqual(["appointment_booked", "appointment_cancelled"]);
+    expect(out.events?.[0].metadata.rescheduled_from).toBe(OLD);
+  });
+
+  it("não remarca horário que não é do cliente", async () => {
+    const fake = fakeSupabase({ slots: [slot], appointments: [] });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_BOOK, {
+      servico_id: SVC,
+      profissional_id: PRO,
+      inicio: "2026-11-28T14:30",
+      observacao: null,
+      remarca_agendamento_id: APPT,
+    });
+    expect(out.isError).toBe(true);
+    expect(fake.inserted).toHaveLength(0);
   });
 
   it("sem cliente na conversa, não marca", async () => {
@@ -319,5 +353,22 @@ describe("spreadPick", () => {
     expect(spreadPick([1, 2, 3, 4, 5, 6, 7, 8, 9], 3)).toEqual([1, 5, 9]);
     expect(spreadPick([1, 2], 4)).toEqual([1, 2]);
     expect(spreadPick([1, 2, 3], 1)).toEqual([1]);
+  });
+});
+
+describe("memória da agenda", () => {
+  it("guarda as consultas mais recentes, inteiras, até o limite", () => {
+    const log = formatAgendaLog([
+      { name: "agenda_horarios_livres", input: { periodo: "manha" }, result: "x".repeat(3950) },
+      { name: "agenda_horarios_livres", input: { periodo: "tarde" }, result: "Horários livres:\n- inicio 2026-11-28T14:30" },
+    ]);
+    expect(log).toContain('"periodo":"tarde"');
+    expect(log).toContain("2026-11-28T14:30");
+    expect(log).not.toContain('"periodo":"manha"');
+  });
+
+  it("sem consulta, nada entra nas instruções", () => {
+    expect(buildAgendaMemory(null)).toBe("");
+    expect(buildAgendaMemory("agenda_horarios_livres {}\nok")).toContain("## Consultas da agenda");
   });
 });

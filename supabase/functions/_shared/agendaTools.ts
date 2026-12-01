@@ -81,7 +81,7 @@ export const AGENDA_TOOLS = [
   {
     name: AGENDA_TOOL_BOOK,
     description:
-      "Marca um horário para o cliente desta conversa. Só use depois que o cliente confirmou serviço, profissional, dia e hora de um horário livre.",
+      "Marca um horário para o cliente desta conversa. Só use depois que o cliente confirmou serviço, profissional, dia e hora de um horário livre. Para remarcar, informe o agendamento antigo em remarca_agendamento_id: ele é desmarcado sozinho depois que o novo for marcado.",
     strict: true,
     input_schema: {
       type: "object",
@@ -96,8 +96,12 @@ export const AGENDA_TOOLS = [
           type: ["string", "null"],
           description: "Algo que a equipe precisa saber (ex.: primeira vez, convênio), ou null.",
         },
+        remarca_agendamento_id: {
+          type: ["string", "null"],
+          description: "Ao remarcar: id do agendamento antigo (de agenda_meus_horarios), que será desmarcado. Senão, null.",
+        },
       },
-      required: ["servico_id", "profissional_id", "inicio", "observacao"],
+      required: ["servico_id", "profissional_id", "inicio", "observacao", "remarca_agendamento_id"],
       additionalProperties: false,
     },
   },
@@ -110,7 +114,7 @@ export const AGENDA_TOOLS = [
   {
     name: AGENDA_TOOL_CANCEL,
     description:
-      "Desmarca um horário do cliente desta conversa. Use quando o cliente pedir para cancelar, ou ao remarcar (depois de marcar o novo).",
+      "Desmarca um horário do cliente desta conversa. Use quando o cliente pedir para cancelar. Para remarcar, use a marcação com remarca_agendamento_id.",
     strict: true,
     input_schema: {
       type: "object",
@@ -290,10 +294,48 @@ export const buildAgendaPrompt = (params: {
 - Descubra o serviço e, se o cliente tiver preferência, o profissional, o dia e a parte do dia (manhã, tarde ou noite). Depois consulte ${AGENDA_TOOL_SLOTS} (com o período, se o cliente disse) e ofereça poucas opções (duas ou três), com dia da semana, data e hora.
 - Só marque (${AGENDA_TOOL_BOOK}) depois que o cliente escolher um horário que veio da consulta. Use o início exatamente como veio.
 - Depois de marcar, confirme para o cliente: serviço, profissional, dia e hora.
-- Para remarcar: marque o horário novo e depois desmarque o antigo (${AGENDA_TOOL_CANCEL}). Para ver o que já está marcado, use ${AGENDA_TOOL_LIST}.
+- Para remarcar: veja o horário antigo com ${AGENDA_TOOL_LIST}, consulte os horários livres e marque o novo com ${AGENDA_TOOL_BOOK} informando remarca_agendamento_id (o antigo é desmarcado sozinho). Para só cancelar, use ${AGENDA_TOOL_CANCEL}.
 - Se o cliente confirmar presença em um horário marcado, use ${AGENDA_TOOL_CONFIRM}.
 - Se a consulta não trouxer o que o cliente pediu, consulte de novo (outro período ou os dias seguintes) antes de desistir. Só transfira para a equipe se mesmo assim não houver horário que sirva, ou se o serviço não estiver na lista.
 - Nunca mostre ids ao cliente.`,
+  ].join("\n");
+};
+
+/* --------------------- Memória da agenda entre respostas ------------------- */
+
+const AGENDA_MEMORY_MAX = 4000;
+
+export type AgendaLogEntry = { name: string; input: unknown; result: string };
+
+/**
+ * Resultado das ferramentas de uma resposta, para a próxima resposta não
+ * precisar consultar tudo de novo. Guarda as últimas consultas inteiras até
+ * AGENDA_MEMORY_MAX caracteres.
+ */
+export const formatAgendaLog = (entries: AgendaLogEntry[]) => {
+  const blocks: string[] = [];
+  let size = 0;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    const block = `${e.name} ${JSON.stringify(e.input ?? {})}\n${String(e.result ?? "").trim()}`;
+    if (size + block.length > AGENDA_MEMORY_MAX) {
+      if (blocks.length === 0) blocks.unshift(block.slice(0, AGENDA_MEMORY_MAX));
+      break;
+    }
+    blocks.unshift(block);
+    size += block.length + 2;
+  }
+  return blocks.join("\n\n");
+};
+
+/** Trecho das instruções com as consultas da resposta anterior da IA. */
+export const buildAgendaMemory = (log: string | null | undefined) => {
+  const text = String(log ?? "").trim();
+  if (!text) return "";
+  return [
+    "## Consultas da agenda na sua resposta anterior",
+    "O cliente não vê isto. Use para não consultar de novo à toa: se ele escolher um horário que está aqui, marque direto (o sistema confere se ainda está livre). Para outro dia, período ou serviço, consulte de novo.",
+    text,
   ].join("\n");
 };
 
@@ -312,8 +354,13 @@ export type AgendaToolOutcome = {
   /** Texto devolvido para a IA */
   result: string;
   isError?: boolean;
-  /** Algo mudou na agenda: aviso na conversa para a equipe */
-  event?: { type: "appointment_booked" | "appointment_cancelled" | "appointment_confirmed"; metadata: Record<string, unknown> };
+  /** Algo mudou na agenda: avisos na conversa para a equipe */
+  events?: AgendaEvent[];
+};
+
+export type AgendaEvent = {
+  type: "appointment_booked" | "appointment_cancelled" | "appointment_confirmed";
+  metadata: Record<string, unknown>;
 };
 
 const fail = (result: string): AgendaToolOutcome => ({ result, isError: true });
@@ -403,6 +450,13 @@ async function book(ctx: AgendaContext, input: any): Promise<AgendaToolOutcome> 
   const start = localIsoToDate(input?.inicio, ctx.timeZone);
   if (!start) return fail("inicio inválido. Use exatamente o início que veio em agenda_horarios_livres.");
 
+  // Remarcação: o antigo precisa ser um horário futuro do próprio cliente
+  const rescheduleId = input?.remarca_agendamento_id ?? null;
+  const previous = rescheduleId ? await ownAppointment(ctx, rescheduleId) : null;
+  if (rescheduleId && !previous) {
+    return fail(`Agendamento a remarcar não encontrado entre os próximos horários do cliente. Use ${AGENDA_TOOL_LIST}.`);
+  }
+
   const { count } = await ctx.supabase
     .from("appointments")
     .select("id", { count: "exact", head: true })
@@ -410,7 +464,8 @@ async function book(ctx: AgendaContext, input: any): Promise<AgendaToolOutcome> 
     .eq("contact_id", ctx.contactId)
     .in("status", ["scheduled", "confirmed"])
     .gt("starts_at", (ctx.now?.() ?? new Date()).toISOString());
-  if ((count ?? 0) >= MAX_ACTIVE_PER_CONTACT) {
+  // O horário remarcado sai da conta: ele vai ser desmarcado
+  if ((count ?? 0) - (previous ? 1 : 0) >= MAX_ACTIVE_PER_CONTACT) {
     return fail(
       `O cliente já tem ${count} horários marcados. Para marcar outro, desmarque um deles ou transfira para a equipe.`,
     );
@@ -466,9 +521,8 @@ async function book(ctx: AgendaContext, input: any): Promise<AgendaToolOutcome> 
   const professionalName = names.professional.get(input.profissional_id) ?? "";
   const serviceName = names.service.get(input.servico_id) ?? "";
   const label = formatSlotLabel(new Date(slot.starts_at), ctx.timeZone);
-  return {
-    result: `Marcado: ${serviceName} com ${professionalName}, ${label}. agendamento_id ${created.id}.`,
-    event: {
+  const events: AgendaEvent[] = [
+    {
       type: "appointment_booked",
       metadata: {
         appointment_id: created.id,
@@ -476,9 +530,26 @@ async function book(ctx: AgendaContext, input: any): Promise<AgendaToolOutcome> 
         professional_name: professionalName,
         service_name: serviceName,
         by: "ai",
+        ...(previous ? { rescheduled_from: previous.id } : {}),
       },
     },
-  };
+  ];
+  let result = `Marcado: ${serviceName} com ${professionalName}, ${label}. agendamento_id ${created.id}.`;
+
+  if (previous) {
+    const cancelled = await changeStatus(
+      ctx,
+      { agendamento_id: previous.id, motivo: "Remarcado pelo cliente no WhatsApp" },
+      "cancelled",
+    );
+    if (cancelled.isError) {
+      result += ` O horário antigo NÃO foi desmarcado: tente ${AGENDA_TOOL_CANCEL} com agendamento_id ${previous.id}.`;
+    } else {
+      result += ` ${cancelled.result.replace(/^Desmarcado:/, "Horário antigo desmarcado:")}`;
+      events.push(...(cancelled.events ?? []));
+    }
+  }
+  return { result, events };
 }
 
 async function listForContact(ctx: AgendaContext): Promise<AgendaToolOutcome> {
@@ -554,16 +625,18 @@ async function changeStatus(
   const label = formatSlotLabel(new Date(appt.starts_at), ctx.timeZone);
   return {
     result: `${status === "cancelled" ? "Desmarcado" : "Confirmado"}: ${serviceName || "atendimento"} com ${professionalName}, ${label}.`,
-    event: {
-      type: status === "cancelled" ? "appointment_cancelled" : "appointment_confirmed",
-      metadata: {
-        appointment_id: appt.id,
-        starts_at: appt.starts_at,
-        professional_name: professionalName,
-        service_name: serviceName,
-        by: "ai",
+    events: [
+      {
+        type: status === "cancelled" ? "appointment_cancelled" : "appointment_confirmed",
+        metadata: {
+          appointment_id: appt.id,
+          starts_at: appt.starts_at,
+          professional_name: professionalName,
+          service_name: serviceName,
+          by: "ai",
+        },
       },
-    },
+    ],
   };
 }
 
