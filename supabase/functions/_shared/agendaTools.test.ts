@@ -4,11 +4,15 @@ import {
   AGENDA_TOOL_BOOK,
   AGENDA_TOOL_CANCEL,
   AGENDA_TOOL_SLOTS,
+  buildAgendaClock,
+  buildAgendaMemory,
   buildAgendaPrompt,
+  formatAgendaLog,
   formatSlotLabel,
   localIsoToDate,
   parseLocalDate,
   runAgendaTool,
+  spreadPick,
   toLocalIso,
 } from "./agendaTools";
 
@@ -135,14 +139,17 @@ describe("ferramentas", () => {
     }
   });
 
-  it("instruções trazem serviços, profissionais e a data de hoje", () => {
+  it("data de hoje fica fora das instruções (cache), no fuso da empresa", () => {
+    const clock = buildAgendaClock({ now: new Date("2026-11-26T12:00:00Z"), timeZone: TZ });
+    expect(clock).toContain("quinta-feira, 26/11/2026, 09:00");
+  });
+
+  it("instruções trazem serviços e profissionais, sem a hora (iguais a cada resposta)", () => {
     const prompt = buildAgendaPrompt({
-      now: new Date("2026-11-26T12:00:00Z"),
-      timeZone: TZ,
       services: [{ id: SVC, name: "Consulta", duration_minutes: 30, price: "150.00", description: "Primeira vez" }],
       professionals: [{ id: PRO, name: "Dra. Ana", specialty: "Dermatologista", service_ids: [SVC] }],
     });
-    expect(prompt).toContain("quinta-feira, 26/11/2026, 09:00");
+    expect(prompt).not.toMatch(/\d{2}:\d{2}/);
     expect(prompt).toContain(`- Consulta (id ${SVC}; 30 min; preço R$`);
     expect(prompt).toContain("com Dra. Ana): Primeira vez");
     expect(prompt).toContain(`- Dra. Ana, Dermatologista (id ${PRO})`);
@@ -185,7 +192,7 @@ describe("runAgendaTool", () => {
       ends_at: slot.ends_at,
       notes: "primeira vez",
     });
-    expect(out.event?.type).toBe("appointment_booked");
+    expect(out.events?.[0]?.type).toBe("appointment_booked");
   });
 
   it("não marca horário que não veio da consulta", async () => {
@@ -210,6 +217,38 @@ describe("runAgendaTool", () => {
     });
     expect(out.isError).toBe(true);
     expect(out.result).toContain("já tem 3 horários");
+  });
+
+  it("remarca mesmo com o limite de horários: marca o novo e desmarca o antigo", async () => {
+    const OLD = "00000000-0000-4000-8000-0000000000e1";
+    const old = { id: OLD, starts_at: "2026-11-27T17:30:00+00:00", status: "scheduled", professional_id: PRO, service_id: SVC };
+    const fake = fakeSupabase({ slots: [slot], activeCount: 3, appointments: [old] });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_BOOK, {
+      servico_id: SVC,
+      profissional_id: PRO,
+      inicio: "2026-11-28T14:30",
+      observacao: null,
+      remarca_agendamento_id: OLD,
+    });
+    expect(out.isError).toBeFalsy();
+    expect(fake.inserted).toHaveLength(1);
+    expect(fake.updated[0]).toMatchObject({ status: "cancelled", cancel_reason: "Remarcado pelo cliente no WhatsApp" });
+    expect(out.result).toContain("Horário antigo desmarcado");
+    expect(out.events?.map((e) => e.type)).toEqual(["appointment_booked", "appointment_cancelled"]);
+    expect(out.events?.[0].metadata.rescheduled_from).toBe(OLD);
+  });
+
+  it("não remarca horário que não é do cliente", async () => {
+    const fake = fakeSupabase({ slots: [slot], appointments: [] });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_BOOK, {
+      servico_id: SVC,
+      profissional_id: PRO,
+      inicio: "2026-11-28T14:30",
+      observacao: null,
+      remarca_agendamento_id: APPT,
+    });
+    expect(out.isError).toBe(true);
+    expect(fake.inserted).toHaveLength(0);
   });
 
   it("sem cliente na conversa, não marca", async () => {
@@ -237,6 +276,65 @@ describe("runAgendaTool", () => {
     expect(fakePast.updated).toHaveLength(0);
   });
 
+  // Dia cheio, de 30 em 30 min das 9h às 19h (horário de Brasília = UTC-3)
+  const fullDay = Array.from({ length: 20 }, (_, i) => {
+    const start = new Date(Date.UTC(2026, 10, 28, 12, 0) + i * 30 * 60_000);
+    return {
+      professional_id: PRO,
+      starts_at: start.toISOString(),
+      ends_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+    };
+  });
+
+  it("cliente que quer à tarde recebe só horários da tarde", async () => {
+    const fake = fakeSupabase({ slots: fullDay });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
+      servico_id: SVC,
+      profissional_id: null,
+      data_inicial: "2026-11-28",
+      dias: 1,
+      periodo: "tarde",
+    });
+    expect(out.isError).toBeFalsy();
+    expect(out.result).toContain("às 12:00");
+    expect(out.result).toContain("às 17:30");
+    expect(out.result).not.toContain("às 11:30");
+    expect(out.result).not.toContain("às 18:00");
+    expect(fake.rpcCalls[0].args.p_limit).toBe(500);
+  });
+
+  it("sem período, as opções vão da manhã ao fim do dia", async () => {
+    const many = Array.from({ length: 7 }, (_, d) =>
+      fullDay.map((row) => ({
+        ...row,
+        starts_at: new Date(new Date(row.starts_at).getTime() + d * 86_400_000).toISOString(),
+      })),
+    ).flat();
+    const fake = fakeSupabase({ slots: many });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
+      servico_id: SVC,
+      profissional_id: null,
+      data_inicial: "2026-11-28",
+      dias: 7,
+      periodo: "qualquer",
+    });
+    expect(out.result).toContain("sábado, 28/11 às 09:00");
+    expect(out.result).toContain("sábado, 28/11 às 18:30");
+    expect(out.result).toContain("consulte de novo com o período");
+  });
+
+  it("período sem horário livre avisa a parte do dia", async () => {
+    const fake = fakeSupabase({ slots: fullDay.slice(0, 4) });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
+      servico_id: SVC,
+      profissional_id: null,
+      data_inicial: "2026-11-28",
+      dias: 1,
+      periodo: "noite",
+    });
+    expect(out.result).toContain("Nenhum horário livre à noite");
+  });
+
   it("id inválido não chega no banco", async () => {
     const fake = fakeSupabase({});
     const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
@@ -247,5 +345,30 @@ describe("runAgendaTool", () => {
     });
     expect(out.isError).toBe(true);
     expect(fake.rpcCalls).toHaveLength(0);
+  });
+});
+
+describe("spreadPick", () => {
+  it("pega começo, meio e fim, na ordem", () => {
+    expect(spreadPick([1, 2, 3, 4, 5, 6, 7, 8, 9], 3)).toEqual([1, 5, 9]);
+    expect(spreadPick([1, 2], 4)).toEqual([1, 2]);
+    expect(spreadPick([1, 2, 3], 1)).toEqual([1]);
+  });
+});
+
+describe("memória da agenda", () => {
+  it("guarda as consultas mais recentes, inteiras, até o limite", () => {
+    const log = formatAgendaLog([
+      { name: "agenda_horarios_livres", input: { periodo: "manha" }, result: "x".repeat(3950) },
+      { name: "agenda_horarios_livres", input: { periodo: "tarde" }, result: "Horários livres:\n- inicio 2026-11-28T14:30" },
+    ]);
+    expect(log).toContain('"periodo":"tarde"');
+    expect(log).toContain("2026-11-28T14:30");
+    expect(log).not.toContain('"periodo":"manha"');
+  });
+
+  it("sem consulta, nada entra nas instruções", () => {
+    expect(buildAgendaMemory(null)).toBe("");
+    expect(buildAgendaMemory("agenda_horarios_livres {}\nok")).toContain("## Consultas da agenda");
   });
 });

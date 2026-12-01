@@ -241,6 +241,13 @@ const getEventText = (event: ConversationEvent) => {
       return `${who} ${verb} ${what || "horário"}${when ? `, ${when}` : ""}`;
     }
 
+    // Funil: a IA colocou o cliente no funil de vendas
+    case "deal_created": {
+      const who = meta.by === "ai" ? "IA" : actor;
+      const where = meta.stage_name ? ` (${meta.stage_name})` : "";
+      return `${who} colocou o cliente no funil: ${meta.deal_title || "negociação"}${where}`;
+    }
+
     default:
       return `${actor} registrou um evento`;
   }

@@ -6,9 +6,10 @@ import { classifyUnmatchedInput } from "../_shared/botInput.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildSystemPrompt, remainingQuietMs } from "../_shared/aiAssistant.ts";
 import { runInBackground } from "../_shared/transcription.ts";
+import { FUNNEL_PROMPT, FUNNEL_TOOLS, FUNNEL_TOOL_ADD, ensureOpenDeal } from "../_shared/funnel.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
-import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, buildAgendaPrompt, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
+import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, DEFAULT_TIMEZONE, buildAgendaClock, buildAgendaMemory, buildAgendaPrompt, formatAgendaLog, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const INTERNAL_BOT_SECRET = Deno.env.get("INTERNAL_BOT_SECRET") ?? "";
@@ -40,6 +41,9 @@ const BATCH_QUIET_MS = 4000;
 // Mensagens do cliente com até esse intervalo contam como uma sequência
 const BURST_WINDOW_MS = 15000;
 const MAX_BATCH_MESSAGES = 20;
+// Quanto a IA espera a transcrição dos áudios do cliente antes de responder
+const AI_TRANSCRIPT_WAIT_MS = 20000;
+const AI_TRANSCRIPT_POLL_MS = 1000;
 // "Digitando..." no WhatsApp do cliente enquanto a IA prepara a resposta
 const AI_TYPING_MS = 15000;
 const UNRECOGNIZED_HANDOFF_TEXT = "Certo! Vou encaminhar sua mensagem para um de nossos atendentes. Aguarde um momento, por favor.";
@@ -105,13 +109,12 @@ async function handleRequest(req) {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     // Consultas que não dependem umas das outras vão juntas: cada ida ao banco
     // uma de cada vez atrasava a resposta do bot
-    const [inboundMessage, conversation, channelConnection, hasBots, binding, inboundCount] = await Promise.all([
+    const [inboundMessage, conversation, channelConnection, hasBots, binding] = await Promise.all([
       getMessageById(supabase, body.messageId, body.conversationId),
       getConversation(supabase, body.clinicId, body.conversationId),
       getChannelConnection(supabase, body.clinicId, body.channelConnectionId),
       clinicHasFeature(supabase, body.clinicId, "bots"),
-      getActiveBinding(supabase, body.clinicId, body.channelConnectionId),
-      getInboundCount(supabase, body.conversationId)
+      getActiveBinding(supabase, body.clinicId, body.channelConnectionId)
     ]);
     if (!inboundMessage) {
       return json(404, {
@@ -139,10 +142,11 @@ async function handleRequest(req) {
         error: "channelConnectionId does not match conversation"
       });
     }
-    const [contact, bot, prefetchedSession] = await Promise.all([
+    const [contact, bot, prefetchedSession, inboundCount] = await Promise.all([
       getContact(supabase, conversation.contact_id),
       binding ? getBot(supabase, body.clinicId, binding.bot_id) : null,
-      binding ? getActiveSession(supabase, body.conversationId, binding.bot_id, body.channelConnectionId) : null
+      binding ? getActiveSession(supabase, body.conversationId, binding.bot_id, body.channelConnectionId) : null,
+      getInboundCount(supabase, body.conversationId, inboundMessage.created_at)
     ]);
     if (!contact?.phone) {
       return json(400, {
@@ -793,11 +797,17 @@ async function getMessageById(supabase, messageId, conversationId) {
   }
   return data ?? null;
 }
-async function getInboundCount(supabase, conversationId) {
-  const { count, error } = await supabase.from("messages").select("*", {
+/**
+ * Mensagens do cliente até esta (inclusive). Contar as que chegaram depois
+ * fazia duas mensagens gravadas juntas (webhook atrasado) não abrirem a
+ * sessão: nenhuma se via como a primeira e o cliente ficava sem resposta.
+ */ async function getInboundCount(supabase, conversationId, upToCreatedAt) {
+  let query = supabase.from("messages").select("*", {
     count: "exact",
     head: true
   }).eq("conversation_id", conversationId).eq("direction", DIRECTION_INBOUND);
+  if (upToCreatedAt) query = query.lte("created_at", upToCreatedAt);
+  const { count, error } = await query;
   if (error) {
     console.error("getInboundCount error:", error);
     return null;
@@ -845,7 +855,7 @@ async function getBot(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getRootNode(supabase, clinicId, botId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
   if (error) {
     console.error("getRootNode error:", error);
     return null;
@@ -853,7 +863,7 @@ async function getRootNode(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getNodeById(supabase, clinicId, nodeId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
   if (error) {
     console.error("getNodeById error:", error);
     return null;
@@ -1075,6 +1085,48 @@ async function getDepartmentName(supabase, clinicId, departmentId) {
   const { data } = await supabase.from("departments").select("name").eq("id", departmentId).eq("clinic_id", clinicId).maybeSingle();
   return data?.name ?? null;
 }
+/**
+ * Espera os áudios do cliente desta conversa terminarem de ser transcritos
+ * (até AI_TRANSCRIPT_WAIT_MS). Sem isso a IA via só "[áudio]" e pedia para o
+ * cliente escrever ou transferia.
+ */ async function waitForTranscripts(supabase, conversationId, sessionStartedAt) {
+  // Só áudios recentes: um que travou em "pendente" não pode atrasar toda resposta
+  const since = new Date(Math.max(new Date(sessionStartedAt).getTime() - 60_000, Date.now() - 2 * 60_000)).toISOString();
+  const deadline = Date.now() + AI_TRANSCRIPT_WAIT_MS;
+  while(true){
+    const { data, error } = await supabase.from("messages").select("id").eq("conversation_id", conversationId).eq("direction", DIRECTION_INBOUND).eq("type", "audio").in("transcript_status", [
+      "PENDING",
+      "PROCESSING"
+    ]).gte("created_at", since).limit(1);
+    if (error) {
+      console.error("waitForTranscripts error:", error);
+      return;
+    }
+    if ((data?.length ?? 0) === 0) return;
+    if (Date.now() >= deadline) {
+      logStep("ai_transcript_timeout", {
+        conversationId
+      });
+      return;
+    }
+    await sleep(AI_TRANSCRIPT_POLL_MS);
+  }
+}
+/** Fuso da empresa (configuração da agenda), mesmo com a agenda desligada. */ async function getClinicTimeZone(supabase, clinicId) {
+  const { data, error } = await supabase.from("agenda_settings").select("timezone").eq("clinic_id", clinicId).maybeSingle();
+  if (error) console.error("getClinicTimeZone error:", error);
+  return String(data?.timezone ?? "") || DEFAULT_TIMEZONE;
+}
+/** Consultas da agenda da última resposta da IA nesta sessão que usou a agenda. */ async function getAgendaMemory(supabase, conversationId, sessionId) {
+  const { data, error } = await supabase.from("messages").select("payload").eq("conversation_id", conversationId).eq("direction", DIRECTION_OUTBOUND).eq("payload->bot->>conversation_bot_session_id", sessionId).not("payload->bot->>ai_agenda_context", "is", null).order("created_at", {
+    ascending: false
+  }).limit(1).maybeSingle();
+  if (error) {
+    console.error("getAgendaMemory error:", error);
+    return null;
+  }
+  return data?.payload?.bot?.ai_agenda_context ?? null;
+}
 async function getAiHistory(supabase, conversationId, sessionStartedAt, claimedAt = null) {
   // A mensagem que abriu a sessão chega antes dela; a que está sendo
   // respondida entra mesmo se a fila de entrada atrasou
@@ -1141,7 +1193,11 @@ const AI_TOOLS = [
 function supportsServerFallback(model) {
   return /^claude-(opus-5|sonnet-5-5|fable-5)/.test(model);
 }
-async function callClaude(system, turns, tools = AI_TOOLS) {
+/**
+ * `system` fica no cache da API (igual entre respostas); `dynamic` (data e
+ * hora) vai depois, fora do cache. `forceText` obriga a IA a responder em
+ * texto, sem chamar ferramenta.
+ */ async function callClaude(system, turns, tools = AI_TOOLS, options = {}) {
   const client = new Anthropic({
     apiKey: ANTHROPIC_API_KEY,
     timeout: 60_000,
@@ -1161,9 +1217,20 @@ async function callClaude(system, turns, tools = AI_TOOLS) {
         cache_control: {
           type: "ephemeral"
         }
-      }
+      },
+      ...options.dynamic ? [
+        {
+          type: "text",
+          text: options.dynamic
+        }
+      ] : []
     ],
     tools,
+    ...options.forceText ? {
+      tool_choice: {
+        type: "none"
+      }
+    } : {},
     messages: turns
   };
   if (supportsServerFallback(AI_MODEL)) {
@@ -1244,7 +1311,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
     nodeType: "ai"
   };
   // aiReply: resposta escrita pela IA, conta no limite por atendimento
-  const send = (text, aiReply = false)=>sendBotText({
+  // aiContext: consultas da agenda desta resposta, para a próxima lembrar
+  const send = (text, aiReply = false, aiContext = null)=>sendBotText({
       supabase,
       clinicId,
       channelConnectionId,
@@ -1255,7 +1323,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
       session,
       nodeContext: aiReply ? {
         ...nodeContext,
-        aiReply: true
+        aiReply: true,
+        aiContext
       } : nodeContext
     });
   const handoff = async (reason, text, summary = null)=>{
@@ -1311,12 +1380,18 @@ async function recordAiTokens(supabase, clinicId, usage) {
     console.error("runAiReply: ANTHROPIC_API_KEY não configurada");
     return handoff("ai_not_configured", UNRECOGNIZED_HANDOFF_TEXT);
   }
-  const [settings, companyName, departmentName, history, repliesSoFar] = await Promise.all([
+  await waitForTranscripts(supabase, conversationId, session.started_at);
+  const [settings, companyName, departmentName, history, repliesSoFar, clinicTimeZone, agendaMemory, funnelOn, contactId] = await Promise.all([
     getAiSettings(supabase, clinicId),
     getClinicName(supabase, clinicId),
     getDepartmentName(supabase, clinicId, node.ai_handoff_department_id),
     getAiHistory(supabase, conversationId, session.started_at, params.claimedAt ?? null),
-    countAiReplies(supabase, conversationId, session.id)
+    countAiReplies(supabase, conversationId, session.id),
+    getClinicTimeZone(supabase, clinicId),
+    node.ai_agenda_enabled ? getAgendaMemory(supabase, conversationId, session.id) : null,
+    // Funil de vendas: ligado na etapa e no plano da empresa
+    node.ai_funnel_enabled ? clinicHasFeature(supabase, clinicId, "scheduled_messages") : false,
+    getConversationContactId(supabase, conversationId)
   ]);
   const turns = buildChatTurns(history);
   // Nada do cliente para responder: não gasta resposta do mês
@@ -1354,27 +1429,60 @@ async function recordAiTokens(supabase, clinicId, usage) {
   // ferramentas de horários (só do cliente desta conversa)
   let tools = AI_TOOLS;
   let agendaCtx = null;
+  // Data e hora de agora, mesmo sem agenda ("amanhã", "sexta que vem")
+  let clock = buildAgendaClock({
+    now: new Date(),
+    timeZone: clinicTimeZone
+  });
+  if (funnelOn) {
+    system = `${system}\n\n${FUNNEL_PROMPT}`;
+    tools = [
+      ...tools,
+      ...FUNNEL_TOOLS
+    ];
+  }
+  // Negociação do cliente no funil (criada uma vez por resposta, no máximo)
+  const ensureDeal = (title, value = null)=>ensureOpenDeal(supabase, {
+      clinicId,
+      contactId,
+      conversationId,
+      title,
+      value
+    });
+  const funnelEvent = async (deal)=>{
+    if (!deal.created) return;
+    await insertConversationEvent(supabase, conversationId, "deal_created", {
+      deal_id: deal.dealId,
+      deal_title: deal.title,
+      stage_name: deal.stageName,
+      by: "ai",
+      bot_id: bot.id,
+      conversation_bot_session_id: session.id
+    });
+  };
   if (node.ai_agenda_enabled) {
     try {
-      const [catalog, { data: conv }] = await Promise.all([
-        loadAgendaCatalog(supabase, clinicId),
-        supabase.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle()
-      ]);
+      const catalog = await loadAgendaCatalog(supabase, clinicId);
       system = `${system}\n\n${buildAgendaPrompt({
-        now: new Date(),
-        timeZone: catalog.timeZone,
         services: catalog.services,
         professionals: catalog.professionals
       })}`;
+      clock = [
+        buildAgendaClock({
+          now: new Date(),
+          timeZone: catalog.timeZone
+        }),
+        buildAgendaMemory(agendaMemory)
+      ].filter(Boolean).join("\n\n");
       tools = [
-        ...AI_TOOLS,
+        ...tools,
         ...AGENDA_TOOLS
       ];
       agendaCtx = {
         supabase,
         clinicId,
         conversationId,
-        contactId: conv?.contact_id ?? null,
+        contactId,
         timeZone: catalog.timeZone
       };
     } catch (err) {
@@ -1385,10 +1493,15 @@ async function recordAiTokens(supabase, clinicId, usage) {
   const aiTurns = [
     ...turns
   ];
+  const agendaLog = [];
   let response;
   for(let round = 0;; round++){
     try {
-      response = await callClaude(system, aiTurns, tools);
+      // Última rodada: chega de consultar a agenda, a IA responde ao cliente
+      response = await callClaude(system, aiTurns, tools, {
+        dynamic: clock,
+        forceText: round >= AI_MAX_TOOL_ROUNDS
+      });
     } catch (err) {
       console.error("runAiReply Claude error:", err);
       if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) return;
@@ -1401,7 +1514,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
       stopReason: response.stop_reason,
       round
     });
-    const agendaCalls = agendaCtx && response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && AGENDA_TOOL_NAMES.has(block.name)) : [];
+    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD)) : [];
     if (agendaCalls.length === 0) break;
     // Alguém assumiu a conversa enquanto a IA pensava: não mexe na agenda
     if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) {
@@ -1412,16 +1525,29 @@ async function recordAiTokens(supabase, clinicId, usage) {
     }
     const results = [];
     for (const call of agendaCalls){
-      const outcome = await runAgendaTool(agendaCtx, call.name, call.input);
+      const outcome = call.name === FUNNEL_TOOL_ADD ? await runFunnelTool(ensureDeal, funnelEvent, call.input) : await runAgendaTool(agendaCtx, call.name, call.input);
+      // Marcou horário: o cliente entra no funil e o agendamento fica ligado
+      // à negociação (marcar como atendido leva a negociação para ganho)
+      if (funnelOn) {
+        for (const event of outcome.events ?? []){
+          if (event.type !== "appointment_booked") continue;
+          await linkAppointmentToDeal(supabase, ensureDeal, funnelEvent, event.metadata, call.input?.servico_id);
+        }
+      }
       logStep("ai_agenda_tool", {
         conversationId,
         tool: call.name,
         isError: Boolean(outcome.isError)
       });
+      agendaLog.push({
+        name: call.name,
+        input: call.input,
+        result: outcome.result
+      });
       // Aviso na conversa só para a equipe (marcou, desmarcou, confirmou)
-      if (outcome.event) {
-        await insertConversationEvent(supabase, conversationId, outcome.event.type, {
-          ...outcome.event.metadata,
+      for (const event of outcome.events ?? []){
+        await insertConversationEvent(supabase, conversationId, event.type, {
+          ...event.metadata,
           bot_id: bot.id,
           conversation_bot_session_id: session.id
         });
@@ -1437,8 +1563,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
     }
     // Transferir/encerrar junto com a agenda, ou rodadas demais: segue com
     // esta resposta
-    const otherTool = response.content.some((block)=>block.type === "tool_use" && !AGENDA_TOOL_NAMES.has(block.name));
-    if (otherTool || round + 1 >= AI_MAX_TOOL_ROUNDS) break;
+    const otherTool = response.content.some((block)=>block.type === "tool_use" && !isActionTool(block.name));
+    if (otherTool) break;
     aiTurns.push({
       role: "assistant",
       content: response.content
@@ -1457,7 +1583,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
     return handoff("ai_refusal", AI_TRANSFER_TEXT);
   }
   const text = response.content.filter((block)=>block.type === "text").map((block)=>block.text).join("\n").trim();
-  const toolUse = response.content.find((block)=>block.type === "tool_use" && !AGENDA_TOOL_NAMES.has(block.name));
+  const toolUse = response.content.find((block)=>block.type === "tool_use" && !isActionTool(block.name));
   if (toolUse?.name === AI_TOOL_TRANSFER) {
     const summary = typeof toolUse.input?.motivo === "string" ? toolUse.input.motivo : null;
     return handoff("ai_transfer", text || AI_TRANSFER_TEXT, summary);
@@ -1465,7 +1591,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
   if (!text) {
     return handoff("ai_empty", AI_TRANSFER_TEXT);
   }
-  await send(text, true);
+  await send(text, true, agendaLog.length > 0 ? formatAgendaLog(agendaLog) : null);
   if (toolUse?.name === AI_TOOL_END) {
     await insertConversationEvent(supabase, conversationId, "bot_flow_ended", {
       bot_id: bot.id,
@@ -1490,6 +1616,45 @@ async function recordAiTokens(supabase, clinicId, usage) {
         cause: "ai_end"
       }
     });
+  }
+}
+/** Ferramenta que a IA usa no meio da resposta (agenda, funil). */ function isActionTool(name) {
+  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD;
+}
+async function getConversationContactId(supabase, conversationId) {
+  const { data, error } = await supabase.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle();
+  if (error) console.error("getConversationContactId error:", error);
+  return data?.contact_id ?? null;
+}
+/** funil_adicionar: negociação aberta do cliente, criando se precisar. */ async function runFunnelTool(ensureDeal, funnelEvent, input) {
+  const deal = await ensureDeal(String(input?.interesse ?? ""));
+  if (deal.error || !deal.dealId) {
+    return {
+      result: `Não foi possível colocar no funil: ${deal.error ?? "erro"}. Siga o atendimento normalmente.`,
+      isError: true
+    };
+  }
+  await funnelEvent(deal);
+  return {
+    result: deal.created ? `Cliente colocado no funil: "${deal.title}"${deal.stageName ? `, etapa ${deal.stageName}` : ""}.` : `O cliente já está no funil ("${deal.title}"). Nada mudou.`
+  };
+}
+/** Horário marcado pela IA: negociação do cliente (preço do serviço) ligada ao agendamento. */ async function linkAppointmentToDeal(supabase, ensureDeal, funnelEvent, metadata, serviceId) {
+  try {
+    let price = null;
+    if (serviceId) {
+      const { data: service } = await supabase.from("agenda_services").select("price").eq("id", serviceId).maybeSingle();
+      price = service?.price != null ? Number(service.price) : null;
+    }
+    const deal = await ensureDeal(metadata?.service_name || "Atendimento", price);
+    if (!deal.dealId) return;
+    await funnelEvent(deal);
+    const { error } = await supabase.from("appointments").update({
+      deal_id: deal.dealId
+    }).eq("id", metadata.appointment_id);
+    if (error) console.error("linkAppointmentToDeal update error:", error);
+  } catch (err) {
+    console.error("linkAppointmentToDeal error:", err);
   }
 }
 async function executeNode(params) {
@@ -2138,6 +2303,9 @@ async function sendBotText(params) {
         node_type: nodeContext.nodeType,
         ...nodeContext.aiReply ? {
           ai_reply: true
+        } : {},
+        ...nodeContext.aiContext ? {
+          ai_agenda_context: nodeContext.aiContext
         } : {}
       }
     },

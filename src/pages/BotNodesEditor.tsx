@@ -46,7 +46,7 @@ export const BotNodesEditor = ({
   onDirtyChange?: (dirty: boolean) => void;
 }) => {
   const confirm = useConfirm();
-  const { clinic, subscription } = useClinic();
+  const { clinic, subscription, hasFeature } = useClinic();
   const aiContracted =
     AI_ASSISTANT_ENABLED && (subscription?.ai_replies_addon ?? null) !== null;
   const [loading, setLoading] = useState(true);
@@ -148,6 +148,7 @@ export const BotNodesEditor = ({
     aiInstructions: "",
     aiDepartmentId: "",
     aiAgenda: false,
+    aiFunnel: false,
     name,
     message: "",
     // Inclui as chaves das etapas removidas ainda não salvas
@@ -596,6 +597,15 @@ export const BotNodesEditor = ({
                 label="Pode marcar horários na Agenda"
                 helper="A IA consulta os horários livres, marca, remarca, confirma e desmarca horários do cliente da conversa, com os serviços e profissionais cadastrados na Agenda."
               />
+              {hasFeature("scheduled_messages") && (
+                <Toggle
+                  checked={current.aiFunnel}
+                  disabled={!editable}
+                  onChange={(checked) => updateStage({ aiFunnel: checked })}
+                  label="Pode colocar o cliente no funil de vendas"
+                  helper="Quando o cliente mostra interesse em um serviço ou marca um horário, a IA cria a negociação dele na primeira etapa do funil (se ele ainda não tiver uma aberta)."
+                />
+              )}
               <p className="text-xs leading-relaxed text-slate-500">
                 A IA passa a conversa para a equipe quando o cliente pede uma
                 pessoa, quando não sabe a resposta ou quando o objetivo foi

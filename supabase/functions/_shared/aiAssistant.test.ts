@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  AI_QUIET_AUDIO_MS,
   AI_QUIET_COMPLETE_MS,
   AI_QUIET_MS,
   aiQuietMs,
@@ -142,8 +141,8 @@ describe("aiQuietMs", () => {
     expect(aiQuietMs({ type: "image", text: null })).toBe(AI_QUIET_MS);
   });
 
-  it("espera mais por áudio, para dar tempo à transcrição", () => {
-    expect(aiQuietMs({ type: "audio" })).toBe(AI_QUIET_AUDIO_MS);
+  it("áudio espera o padrão (a transcrição é esperada à parte)", () => {
+    expect(aiQuietMs({ type: "audio" })).toBe(AI_QUIET_MS);
   });
 });
 

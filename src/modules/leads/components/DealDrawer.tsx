@@ -61,6 +61,8 @@ const SOURCE_LABEL: Record<Deal["source"], string> = {
   manual: "Criada no funil",
   conversation: "Criada pela conversa",
   campaign: "Veio de uma campanha",
+  ai: "Criada pela IA no WhatsApp",
+  agenda: "Atendimento realizado na Agenda",
 };
 
 export const DealDrawer: React.FC<{
