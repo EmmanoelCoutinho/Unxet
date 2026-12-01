@@ -76,7 +76,11 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
     kind: "improved",
-    text: "Assistente de IA lembra o nome do cliente: quando ele diz o nome, a IA salva no cadastro e, nos próximos atendimentos, chama o cliente pelo nome sem perguntar de novo. O nome editado pela equipe na Carteira de clientes também vale.",
+    text: "Assistente de IA lembra o nome do cliente: quando ele diz como se chama, nos próximos atendimentos a IA chama o cliente pelo nome sem perguntar de novo. O nome no cadastro continua sendo o que a equipe escolheu, e o nome editado pela equipe na Carteira de clientes também vale para a IA.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA recebe um resumo dos atendimentos anteriores do cliente, para dar continuidade sem perguntar de novo o que ele já contou.",
   },
   {
     kind: "improved",
