@@ -5,18 +5,9 @@
 const CACHE = "unxet-v1";
 const SHELL = "/index.html";
 
-// Busca "/" e não "/index.html": o Cloudflare Pages redireciona este para "/",
-// e o navegador recusa resposta redirecionada ao abrir uma página.
-async function cacheShell() {
-  const response = await fetch("/");
-  if (!response.ok) throw new Error("Shell indisponível: " + response.status);
-  const cache = await caches.open(CACHE);
-  await cache.put(SHELL, response);
-}
-
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    cacheShell().then(() => self.skipWaiting())
+    caches.open(CACHE).then((cache) => cache.add(SHELL)).then(() => self.skipWaiting())
   );
 });
 
