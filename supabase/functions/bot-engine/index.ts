@@ -8,7 +8,7 @@ import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildCha
 import { runInBackground } from "../_shared/transcription.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
-import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, buildAgendaPrompt, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
+import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, buildAgendaClock, buildAgendaPrompt, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const INTERNAL_BOT_SECRET = Deno.env.get("INTERNAL_BOT_SECRET") ?? "";
@@ -40,6 +40,9 @@ const BATCH_QUIET_MS = 4000;
 // Mensagens do cliente com até esse intervalo contam como uma sequência
 const BURST_WINDOW_MS = 15000;
 const MAX_BATCH_MESSAGES = 20;
+// Quanto a IA espera a transcrição dos áudios do cliente antes de responder
+const AI_TRANSCRIPT_WAIT_MS = 20000;
+const AI_TRANSCRIPT_POLL_MS = 1000;
 // "Digitando..." no WhatsApp do cliente enquanto a IA prepara a resposta
 const AI_TYPING_MS = 15000;
 const UNRECOGNIZED_HANDOFF_TEXT = "Certo! Vou encaminhar sua mensagem para um de nossos atendentes. Aguarde um momento, por favor.";
@@ -1075,6 +1078,33 @@ async function getDepartmentName(supabase, clinicId, departmentId) {
   const { data } = await supabase.from("departments").select("name").eq("id", departmentId).eq("clinic_id", clinicId).maybeSingle();
   return data?.name ?? null;
 }
+/**
+ * Espera os áudios do cliente desta conversa terminarem de ser transcritos
+ * (até AI_TRANSCRIPT_WAIT_MS). Sem isso a IA via só "[áudio]" e pedia para o
+ * cliente escrever ou transferia.
+ */ async function waitForTranscripts(supabase, conversationId, sessionStartedAt) {
+  // Só áudios recentes: um que travou em "pendente" não pode atrasar toda resposta
+  const since = new Date(Math.max(new Date(sessionStartedAt).getTime() - 60_000, Date.now() - 2 * 60_000)).toISOString();
+  const deadline = Date.now() + AI_TRANSCRIPT_WAIT_MS;
+  while(true){
+    const { data, error } = await supabase.from("messages").select("id").eq("conversation_id", conversationId).eq("direction", DIRECTION_INBOUND).eq("type", "audio").in("transcript_status", [
+      "PENDING",
+      "PROCESSING"
+    ]).gte("created_at", since).limit(1);
+    if (error) {
+      console.error("waitForTranscripts error:", error);
+      return;
+    }
+    if ((data?.length ?? 0) === 0) return;
+    if (Date.now() >= deadline) {
+      logStep("ai_transcript_timeout", {
+        conversationId
+      });
+      return;
+    }
+    await sleep(AI_TRANSCRIPT_POLL_MS);
+  }
+}
 async function getAiHistory(supabase, conversationId, sessionStartedAt, claimedAt = null) {
   // A mensagem que abriu a sessão chega antes dela; a que está sendo
   // respondida entra mesmo se a fila de entrada atrasou
@@ -1141,7 +1171,11 @@ const AI_TOOLS = [
 function supportsServerFallback(model) {
   return /^claude-(opus-5|sonnet-5-5|fable-5)/.test(model);
 }
-async function callClaude(system, turns, tools = AI_TOOLS) {
+/**
+ * `system` fica no cache da API (igual entre respostas); `dynamic` (data e
+ * hora) vai depois, fora do cache. `forceText` obriga a IA a responder em
+ * texto, sem chamar ferramenta.
+ */ async function callClaude(system, turns, tools = AI_TOOLS, options = {}) {
   const client = new Anthropic({
     apiKey: ANTHROPIC_API_KEY,
     timeout: 60_000,
@@ -1161,9 +1195,20 @@ async function callClaude(system, turns, tools = AI_TOOLS) {
         cache_control: {
           type: "ephemeral"
         }
-      }
+      },
+      ...options.dynamic ? [
+        {
+          type: "text",
+          text: options.dynamic
+        }
+      ] : []
     ],
     tools,
+    ...options.forceText ? {
+      tool_choice: {
+        type: "none"
+      }
+    } : {},
     messages: turns
   };
   if (supportsServerFallback(AI_MODEL)) {
@@ -1311,6 +1356,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
     console.error("runAiReply: ANTHROPIC_API_KEY não configurada");
     return handoff("ai_not_configured", UNRECOGNIZED_HANDOFF_TEXT);
   }
+  await waitForTranscripts(supabase, conversationId, session.started_at);
   const [settings, companyName, departmentName, history, repliesSoFar] = await Promise.all([
     getAiSettings(supabase, clinicId),
     getClinicName(supabase, clinicId),
@@ -1354,6 +1400,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
   // ferramentas de horários (só do cliente desta conversa)
   let tools = AI_TOOLS;
   let agendaCtx = null;
+  let clock = null;
   if (node.ai_agenda_enabled) {
     try {
       const [catalog, { data: conv }] = await Promise.all([
@@ -1361,11 +1408,13 @@ async function recordAiTokens(supabase, clinicId, usage) {
         supabase.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle()
       ]);
       system = `${system}\n\n${buildAgendaPrompt({
-        now: new Date(),
-        timeZone: catalog.timeZone,
         services: catalog.services,
         professionals: catalog.professionals
       })}`;
+      clock = buildAgendaClock({
+        now: new Date(),
+        timeZone: catalog.timeZone
+      });
       tools = [
         ...AI_TOOLS,
         ...AGENDA_TOOLS
@@ -1388,7 +1437,11 @@ async function recordAiTokens(supabase, clinicId, usage) {
   let response;
   for(let round = 0;; round++){
     try {
-      response = await callClaude(system, aiTurns, tools);
+      // Última rodada: chega de consultar a agenda, a IA responde ao cliente
+      response = await callClaude(system, aiTurns, tools, {
+        dynamic: clock,
+        forceText: round >= AI_MAX_TOOL_ROUNDS
+      });
     } catch (err) {
       console.error("runAiReply Claude error:", err);
       if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) return;
@@ -1438,7 +1491,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
     // Transferir/encerrar junto com a agenda, ou rodadas demais: segue com
     // esta resposta
     const otherTool = response.content.some((block)=>block.type === "tool_use" && !AGENDA_TOOL_NAMES.has(block.name));
-    if (otherTool || round + 1 >= AI_MAX_TOOL_ROUNDS) break;
+    if (otherTool) break;
     aiTurns.push({
       role: "assistant",
       content: response.content

@@ -4,6 +4,7 @@ import {
   AGENDA_TOOL_BOOK,
   AGENDA_TOOL_CANCEL,
   AGENDA_TOOL_SLOTS,
+  buildAgendaClock,
   buildAgendaPrompt,
   formatSlotLabel,
   localIsoToDate,
@@ -136,14 +137,17 @@ describe("ferramentas", () => {
     }
   });
 
-  it("instruções trazem serviços, profissionais e a data de hoje", () => {
+  it("data de hoje fica fora das instruções (cache), no fuso da empresa", () => {
+    const clock = buildAgendaClock({ now: new Date("2026-11-26T12:00:00Z"), timeZone: TZ });
+    expect(clock).toContain("quinta-feira, 26/11/2026, 09:00");
+  });
+
+  it("instruções trazem serviços e profissionais, sem a hora (iguais a cada resposta)", () => {
     const prompt = buildAgendaPrompt({
-      now: new Date("2026-11-26T12:00:00Z"),
-      timeZone: TZ,
       services: [{ id: SVC, name: "Consulta", duration_minutes: 30, price: "150.00", description: "Primeira vez" }],
       professionals: [{ id: PRO, name: "Dra. Ana", specialty: "Dermatologista", service_ids: [SVC] }],
     });
-    expect(prompt).toContain("quinta-feira, 26/11/2026, 09:00");
+    expect(prompt).not.toMatch(/\d{2}:\d{2}/);
     expect(prompt).toContain(`- Consulta (id ${SVC}; 30 min; preço R$`);
     expect(prompt).toContain("com Dra. Ana): Primeira vez");
     expect(prompt).toContain(`- Dra. Ana, Dermatologista (id ${PRO})`);
