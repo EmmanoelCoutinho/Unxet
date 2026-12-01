@@ -19,6 +19,8 @@ const SOURCE_LABEL: Record<string, string> = {
   manual: "criada no funil",
   conversation: "criada pela conversa",
   campaign: "veio de uma campanha",
+  ai: "criada pela IA no WhatsApp",
+  agenda: "criada pelo atendimento realizado na Agenda",
 };
 
 /** Frase de uma linha do histórico do cartão. */

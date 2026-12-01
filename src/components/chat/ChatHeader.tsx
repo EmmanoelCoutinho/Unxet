@@ -13,6 +13,7 @@ import {
   MessageCircleIcon,
   TagIcon,
   MoreVerticalIcon,
+  KanbanSquareIcon,
   PaperclipIcon,
   PictureInPicture2Icon,
   UserIcon,
@@ -41,6 +42,8 @@ interface ChatHeaderProps {
   onOpenFiles?: () => void;
   // Abre a Carteira de Clientes já no cliente da conversa
   onViewContact?: () => void;
+  // Cria uma negociação do cliente no funil de vendas
+  onAddToFunnel?: () => void;
   // Bloquear / desbloquear o contato (só para quem tem a permissão)
   onBlockContact?: () => void;
   onUnblockContact?: () => void;
@@ -82,6 +85,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   onManageParticipants,
   onOpenFiles,
   onViewContact,
+  onAddToFunnel,
   onBlockContact,
   onUnblockContact,
   onAccept,
@@ -225,6 +229,16 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
       ]
     : [];
 
+  const funnelItem = onAddToFunnel
+    ? [
+        {
+          label: "Adicionar ao funil",
+          icon: <KanbanSquareIcon className="h-4 w-4" />,
+          onSelect: () => onAddToFunnel(),
+        },
+      ]
+    : [];
+
   const blockItem = onUnblockContact
     ? [
         {
@@ -247,6 +261,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   // No celular as ações secundárias vão para o menu "mais"
   const dropdownItems = [
     ...viewContactItem,
+    ...funnelItem,
     ...(isMobile ? participantsItem : []),
     ...(isMobile ? filesItem : []),
     ...(isMobile && onTransfer
@@ -285,6 +300,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     const [firstTag, ...otherTags] = visibleTags;
     const compactItems = [
       ...viewContactItem,
+      ...funnelItem,
       ...participantsItem,
       ...filesItem,
       ...(onTransfer

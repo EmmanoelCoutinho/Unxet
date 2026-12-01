@@ -196,3 +196,27 @@ export const aiUsageNotification = (warning: AiUsageWarning) =>
           "Quando acabarem, as conversas da etapa de IA vão direto para a equipe. " +
           "Fale com a Unxet se precisar de mais.",
       };
+
+// Quanto a IA espera o cliente parar de escrever antes de responder (contado
+// desde que a mensagem chegou). Mensagem que já parece completa (pergunta ou
+// texto longo) espera menos. A transcrição de áudio é esperada à parte.
+export const AI_QUIET_MS = 3000;
+export const AI_QUIET_COMPLETE_MS = 1000;
+const COMPLETE_TEXT_LENGTH = 80;
+
+export const aiQuietMs = (msg: { type?: string | null; text?: string | null }) => {
+  const type = String(msg.type ?? "text");
+  if (type !== "text") return AI_QUIET_MS;
+  const text = String(msg.text ?? "").trim();
+  if (/[?？]\s*$/u.test(text) || text.length >= COMPLETE_TEXT_LENGTH) {
+    return AI_QUIET_COMPLETE_MS;
+  }
+  return AI_QUIET_MS;
+};
+
+/** Espera que ainda falta, descontando o tempo que a mensagem levou para chegar. */
+export const remainingQuietMs = (quietMs: number, messageAt: string | null | undefined, now = Date.now()) => {
+  const arrived = new Date(String(messageAt ?? "")).getTime();
+  if (!Number.isFinite(arrived)) return quietMs;
+  return Math.max(0, Math.min(quietMs, quietMs - (now - arrived)));
+};

@@ -78,6 +78,48 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-01",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Assistente de IA entende os áudios do cliente: ela espera a transcrição antes de responder, em vez de pedir para o cliente escrever.",
+      },
+      {
+        kind: "fixed",
+        text: "Agendamento pela IA: quem pede um horário de manhã, à tarde ou à noite recebe opções desse período, e a IA procura em outros dias antes de passar a conversa para a equipe.",
+      },
+      {
+        kind: "fixed",
+        text: "Agendamento pela IA: remarcar funciona mesmo quando o cliente já tem o máximo de horários marcados, e o horário escolhido entre as opções oferecidas é marcado mais rápido.",
+      },
+      {
+        kind: "new",
+        text: "Assistente de IA no funil de vendas: com a nova opção \"Pode colocar o cliente no funil de vendas\" na etapa de IA do bot, a IA cria a negociação quando o cliente mostra interesse em um serviço ou marca um horário.",
+      },
+      {
+        kind: "new",
+        text: "Agenda e funil juntos: ao marcar um agendamento como Atendido, a negociação do cliente vai para Ganho no funil (ou é criada já como ganha, com o valor do serviço).",
+      },
+      {
+        kind: "new",
+        text: "Conversas: \"Adicionar ao funil\" no menu de três pontinhos cria a negociação do cliente sem sair do chat.",
+      },
+    ],
+  },
+  {
+    date: "2026-11-30",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Bot com assistente de IA: o cliente recebe só as boas-vindas cadastradas no bot. A IA não manda outra apresentação e espera o cliente responder, mesmo quando ele manda duas mensagens seguidas no começo.",
+      },
+      {
+        kind: "fixed",
+        text: "Assistente de IA responde mais rápido e mostra \"digitando...\" para o cliente enquanto prepara a resposta (conexões por QR Code).",
+      },
+    ],
+  },
+  {
     date: "2026-11-29",
     changes: [
       {

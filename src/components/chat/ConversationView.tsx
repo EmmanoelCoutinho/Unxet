@@ -390,6 +390,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     useState(false);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [isFilesOpen, setIsFilesOpen] = useState(false);
+  // "Adicionar ao funil" no menu do cabeçalho abre a nova negociação
+  const [isNewDealOpen, setIsNewDealOpen] = useState(false);
   const [isBlockOpen, setIsBlockOpen] = useState(false);
   const canBlockContacts = can("contacts.block");
   const [participantBusyId, setParticipantBusyId] = useState<string | null>(
@@ -1866,6 +1868,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               : undefined
           }
           onOpenFiles={conversation.contactId ? () => setIsFilesOpen(true) : undefined}
+          onAddToFunnel={
+            conversation.contactId && !conversation.isGroup && hasFeature("scheduled_messages")
+              ? () => setIsNewDealOpen(true)
+              : undefined
+          }
           onViewContact={
             can("contacts.view") && conversation.contactId
               ? () =>
@@ -1941,6 +1948,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           contactName={conversation.contactName}
           contactPhone={conversation.contactNumber ?? null}
           compact={isFloating}
+          creating={isNewDealOpen}
+          onCreatingChange={setIsNewDealOpen}
         />
       )}
 

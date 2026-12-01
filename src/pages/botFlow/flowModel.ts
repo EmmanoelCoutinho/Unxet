@@ -27,6 +27,8 @@ export type FlowStage = {
   aiDepartmentId: string;
   // Etapa de IA: marca, desmarca e confirma horários na Agenda
   aiAgenda: boolean;
+  // Etapa de IA: põe o cliente no funil de vendas
+  aiFunnel: boolean;
 };
 
 export type FlowOption = {
@@ -100,6 +102,7 @@ export const fromRows = (
     aiInstructions: n.ai_instructions ?? "",
     aiDepartmentId: n.ai_handoff_department_id ?? "",
     aiAgenda: Boolean(n.ai_agenda_enabled),
+    aiFunnel: Boolean(n.ai_funnel_enabled),
   }));
 
   const options: FlowOption[] = [];
@@ -157,6 +160,7 @@ export const toStageColumns = (s: FlowStage) => ({
   ai_handoff_department_id:
     s.kind === "ai" ? s.aiDepartmentId || null : null,
   ai_agenda_enabled: s.kind === "ai" ? s.aiAgenda : false,
+  ai_funnel_enabled: s.kind === "ai" ? s.aiFunnel : false,
 });
 
 // Colunas gravadas para um botão. `stageRealId` e `resolveStageId` trocam os
@@ -214,7 +218,7 @@ export const nextNodeKey = (stages: Array<Pick<FlowStage, "nodeKey">>) => {
 };
 
 const stageSignature = (s: FlowStage) =>
-  JSON.stringify([s.name, s.message, s.kind, s.aiInstructions, s.aiDepartmentId, s.aiAgenda]);
+  JSON.stringify([s.name, s.message, s.kind, s.aiInstructions, s.aiDepartmentId, s.aiAgenda, s.aiFunnel]);
 const optionSignature = (o: FlowOption, index: number) =>
   JSON.stringify([
     o.stageId,

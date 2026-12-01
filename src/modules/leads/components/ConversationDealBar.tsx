@@ -21,7 +21,18 @@ export const ConversationDealBar: React.FC<{
   contactName: string | null;
   contactPhone: string | null;
   compact?: boolean;
-}> = ({ conversationId, contactId, contactName, contactPhone, compact = false }) => {
+  // Abrir a nova negociação de fora (menu do cabeçalho da conversa)
+  creating?: boolean;
+  onCreatingChange?: (open: boolean) => void;
+}> = ({
+  conversationId,
+  contactId,
+  contactName,
+  contactPhone,
+  compact = false,
+  creating: creatingProp,
+  onCreatingChange,
+}) => {
   const navigate = useNavigate();
   const { clinicId, can } = useClinic();
   const { authUser } = useAuth();
@@ -32,7 +43,12 @@ export const ConversationDealBar: React.FC<{
   const lossReasons = useLossReasons(clinicId);
   const userNames = useClinicUserNames(clinicId);
   const actions = useLeadActions();
-  const [creating, setCreating] = useState(false);
+  const [creatingState, setCreatingState] = useState(false);
+  const creating = creatingProp ?? creatingState;
+  const setCreating = (open: boolean) => {
+    setCreatingState(open);
+    onCreatingChange?.(open);
+  };
   const [pendingLost, setPendingLost] = useState<{ deal: Deal; stage: PipelineStage } | null>(null);
 
   const ownerOptions: OwnerOption[] = useMemo(() => {
@@ -86,62 +102,64 @@ export const ConversationDealBar: React.FC<{
 
   if (!pipeline) return null;
   // Na caixa flutuante, sem negociação, a faixa não ocupa espaço
-  if (!deal && compact) return null;
+  const hideBar = !deal && compact;
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
-        <KanbanSquareIcon className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" />
-        {deal && stage ? (
-          <>
-            <span className="min-w-0 flex-1 truncate">
-              <span className="font-medium text-slate-800">{deal.title}</span>
-              {deal.value !== null && !compact && (
-                <span className="text-green-700"> · {formatCompactCurrency(deal.value)}</span>
-              )}
-              {deals.length > 1 && <span className="text-slate-400"> · +{deals.length - 1}</span>}
-            </span>
-            <label className="sr-only" htmlFor={`deal-stage-${conversationId}`}>
-              Etapa no funil
-            </label>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white pl-2">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: stage.color }} />
-              <select
-                id={`deal-stage-${conversationId}`}
-                value={deal.stageId}
-                onChange={(event) => onSelectStage(event.target.value)}
-                className="rounded-full bg-transparent py-0.5 pr-1 text-xs font-medium text-slate-700 outline-none"
+      {!hideBar && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
+          <KanbanSquareIcon className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" />
+          {deal && stage ? (
+            <>
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-medium text-slate-800">{deal.title}</span>
+                {deal.value !== null && !compact && (
+                  <span className="text-green-700"> · {formatCompactCurrency(deal.value)}</span>
+                )}
+                {deals.length > 1 && <span className="text-slate-400"> · +{deals.length - 1}</span>}
+              </span>
+              <label className="sr-only" htmlFor={`deal-stage-${conversationId}`}>
+                Etapa no funil
+              </label>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white pl-2">
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: stage.color }} />
+                <select
+                  id={`deal-stage-${conversationId}`}
+                  value={deal.stageId}
+                  onChange={(event) => onSelectStage(event.target.value)}
+                  className="rounded-full bg-transparent py-0.5 pr-1 text-xs font-medium text-slate-700 outline-none"
+                >
+                  {pipeline.stages.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate(`/inbox/leads?deal=${deal.id}`)}
+                className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
               >
-                {pipeline.stages.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </span>
-            <button
-              type="button"
-              onClick={() => navigate(`/inbox/leads?deal=${deal.id}`)}
-              className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-            >
-              <ExternalLinkIcon className="h-3 w-3" />
-              {compact ? "" : "Abrir"}
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="flex-1 text-slate-500">Este cliente não está no funil de vendas.</span>
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-            >
-              <PlusIcon className="h-3 w-3" />
-              Criar negociação
-            </button>
-          </>
-        )}
-      </div>
+                <ExternalLinkIcon className="h-3 w-3" />
+                {compact ? "" : "Abrir"}
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="flex-1 text-slate-500">Este cliente não está no funil de vendas.</span>
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+              >
+                <PlusIcon className="h-3 w-3" />
+                Criar negociação
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {creating && (
         <NewDealModal

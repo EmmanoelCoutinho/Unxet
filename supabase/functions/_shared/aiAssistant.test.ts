@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { aiUsageNotification, buildChatTurns, buildSystemPrompt, messageToText } from "./aiAssistant";
+import {
+  AI_QUIET_COMPLETE_MS,
+  AI_QUIET_MS,
+  aiQuietMs,
+  aiUsageNotification,
+  buildChatTurns,
+  buildSystemPrompt,
+  messageToText,
+  remainingQuietMs,
+} from "./aiAssistant";
 
 describe("buildSystemPrompt", () => {
   it("junta base, empresa e etapa", () => {
@@ -118,5 +127,36 @@ describe("aiUsageNotification", () => {
     expect(aiUsageNotification("warn_80").title).toMatch(/80%/);
     expect(aiUsageNotification("exhausted").title).toMatch(/acabaram/);
     expect(aiUsageNotification("exhausted").body).toMatch(/dia 1º/);
+  });
+});
+
+describe("aiQuietMs", () => {
+  it("espera menos quando a mensagem já parece completa", () => {
+    expect(aiQuietMs({ type: "text", text: "Quanto custa o botox?" })).toBe(AI_QUIET_COMPLETE_MS);
+    expect(aiQuietMs({ type: "text", text: "a".repeat(80) })).toBe(AI_QUIET_COMPLETE_MS);
+  });
+
+  it("espera o padrão para mensagem curta, que pode ter continuação", () => {
+    expect(aiQuietMs({ type: "text", text: "Oi" })).toBe(AI_QUIET_MS);
+    expect(aiQuietMs({ type: "image", text: null })).toBe(AI_QUIET_MS);
+  });
+
+  it("áudio espera o padrão (a transcrição é esperada à parte)", () => {
+    expect(aiQuietMs({ type: "audio" })).toBe(AI_QUIET_MS);
+  });
+});
+
+describe("remainingQuietMs", () => {
+  const at = "2026-11-30T12:00:00.000Z";
+  const t = new Date(at).getTime();
+
+  it("desconta o tempo que a mensagem levou para chegar", () => {
+    expect(remainingQuietMs(2000, at, t + 500)).toBe(1500);
+    expect(remainingQuietMs(2000, at, t + 3000)).toBe(0);
+  });
+
+  it("nunca espera mais que o previsto (relógio adiantado) nem quebra com data inválida", () => {
+    expect(remainingQuietMs(2000, at, t - 5000)).toBe(2000);
+    expect(remainingQuietMs(2000, "x", t)).toBe(2000);
   });
 });
