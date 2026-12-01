@@ -78,6 +78,23 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-01",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Assistente de IA entende os áudios do cliente: ela espera a transcrição antes de responder, em vez de pedir para o cliente escrever.",
+      },
+      {
+        kind: "fixed",
+        text: "Agendamento pela IA: quem pede um horário de manhã, à tarde ou à noite recebe opções desse período, e a IA procura em outros dias antes de passar a conversa para a equipe.",
+      },
+      {
+        kind: "fixed",
+        text: "Agendamento pela IA: remarcar funciona mesmo quando o cliente já tem o máximo de horários marcados, e o horário escolhido entre as opções oferecidas é marcado mais rápido.",
+      },
+    ],
+  },
+  {
     date: "2026-11-30",
     changes: [
       {
