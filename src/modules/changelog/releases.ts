@@ -74,6 +74,14 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
  */
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
+  {
+    kind: "improved",
+    text: "Assistente de IA lembra o nome do cliente: quando ele diz o nome, a IA salva no cadastro e, nos próximos atendimentos, chama o cliente pelo nome sem perguntar de novo. O nome editado pela equipe na Carteira de clientes também vale.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA lembra do atendimento inteiro, até o limite de respostas por atendimento configurado, em vez de só das últimas mensagens.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [

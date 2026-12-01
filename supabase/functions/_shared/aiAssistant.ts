@@ -27,6 +27,7 @@ export type ChatTurn = { role: "user" | "assistant"; content: string };
 
 export const AI_TOOL_TRANSFER = "transferir_para_atendente";
 export const AI_TOOL_END = "encerrar_conversa";
+export const AI_TOOL_SAVE_NAME = "salvar_nome_cliente";
 
 // Avisos do sistema no histórico: não são falas do cliente
 const SYSTEM_NOTE_PREFIX = "(Nota do sistema:";
@@ -51,6 +52,8 @@ Quando passar para a equipe (ferramenta ${AI_TOOL_TRANSFER}):
 Antes de transferir, escreva uma frase curta avisando o cliente.
 
 Quando encerrar (ferramenta ${AI_TOOL_END}): o cliente se despediu ou disse que não precisa de mais nada. Escreva uma despedida curta antes.
+
+Nome do cliente (ferramenta ${AI_TOOL_SAVE_NAME}): a seção "Cliente" diz o que já se sabe do nome. Se o nome estiver confirmado, chame o cliente por ele e não pergunte de novo. Quando o cliente disser o próprio nome, ou corrigir o nome, salve com a ferramenta e continue a conversa normalmente, sem avisar que salvou. Não salve nome de outra pessoa (filho, paciente, empresa).
 
 Mensagens entre colchetes, como [áudio] ou [foto], são arquivos que o cliente mandou e você não consegue ver. Se o conteúdo for importante, peça para o cliente escrever ou transfira.
 
@@ -139,8 +142,13 @@ const messageToRawText = (msg: HistoryMessage) => {
 };
 
 // Histórico no formato da API: alterna cliente/assistente, começa pelo cliente
-// e junta mensagens seguidas do mesmo lado.
-export const buildChatTurns = (messages: HistoryMessage[]): ChatTurn[] => {
+// e junta mensagens seguidas do mesmo lado. maxExchanges: quantas falas do
+// cliente (com as respostas entre elas) a IA lembra, contando a última. É o
+// limite de respostas da IA por atendimento.
+export const buildChatTurns = (
+  messages: HistoryMessage[],
+  maxExchanges?: number | null,
+): ChatTurn[] => {
   const turns: ChatTurn[] = [];
   for (const msg of messages) {
     const role = msg.direction === "inbound" ? "user" : "assistant";
@@ -166,6 +174,19 @@ export const buildChatTurns = (messages: HistoryMessage[]): ChatTurn[] => {
       `${last.content}\n\n${SYSTEM_NOTE_PREFIX} depois desta mensagem do cliente, ` +
       `a empresa já enviou automaticamente: "${tail.content}". Não repita nem ` +
       `se apresente de novo: continue a conversa a partir daí, respondendo ao cliente.)`;
+  }
+
+  const limit = Math.floor(Number(maxExchanges));
+  if (Number.isFinite(limit) && limit >= 1) {
+    let userTurns = 0;
+    for (let i = turns.length - 1; i >= 0; i--) {
+      if (turns[i].role !== "user") continue;
+      userTurns++;
+      if (userTurns === limit) {
+        turns.splice(0, i);
+        break;
+      }
+    }
   }
 
   if (turns[0].role === "assistant") {
@@ -196,6 +217,70 @@ export const aiUsageNotification = (warning: AiUsageWarning) =>
           "Quando acabarem, as conversas da etapa de IA vão direto para a equipe. " +
           "Fale com a Unxet se precisar de mais.",
       };
+
+// ---------------------------------------------------------------------------
+// Nome do cliente
+// ---------------------------------------------------------------------------
+
+export type AiContact = {
+  name?: string | null;
+  name_confirmed_at?: string | null;
+};
+
+const MAX_NAME_LENGTH = 80;
+
+// Nome que é só número ou "Cliente" (preenchido pelo sistema) não é nome
+const isPlaceholder = (name: string) =>
+  !/\p{L}/u.test(name) || /^cliente$/iu.test(name);
+
+/**
+ * Nome que vai nas instruções da IA. Vem do perfil do WhatsApp ou do cliente,
+ * então é texto de fora: uma linha só, curto e sem "Nota do sistema".
+ */
+const promptSafeName = (value: unknown) => {
+  const name = neutralizeSystemNotes(String(value ?? ""))
+    .replace(/[\p{Cc}\p{Cf}"]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, MAX_NAME_LENGTH)
+    .trim();
+  return name && !isPlaceholder(name) ? name : "";
+};
+
+/** O que a IA sabe do nome do cliente (vai junto da data e hora, fora do cache). */
+export const buildContactContext = (contact: AiContact | null | undefined) => {
+  const name = promptSafeName(contact?.name);
+  if (name && contact?.name_confirmed_at) {
+    return `## Cliente\nNome do cliente: ${name} (confirmado). Chame o cliente por esse nome e não pergunte o nome de novo.`;
+  }
+  if (name) {
+    return (
+      `## Cliente\nNome no perfil do WhatsApp: "${name}". Pode não ser o nome real (apelido, empresa). ` +
+      `Não pergunte só por perguntar; se o atendimento precisar do nome, confirme com o cliente.`
+    );
+  }
+  return "## Cliente\nO nome do cliente ainda não é conhecido.";
+};
+
+/**
+ * Nome que a IA mandou salvar. Retorna o nome limpo ou o motivo de não
+ * salvar (a IA recebe o motivo e segue o atendimento).
+ */
+export const normalizeCustomerName = (
+  value: unknown,
+): { name: string } | { error: string } => {
+  const name = String(value ?? "")
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!name || isPlaceholder(name)) return { error: "nome vazio" };
+  if (name.length > MAX_NAME_LENGTH) return { error: "nome longo demais" };
+  if (/\d|@|https?:|www\.|nota\s+d[oa]s?\s+sistema/iu.test(name)) {
+    return { error: "não parece um nome" };
+  }
+  return { name };
+};
 
 // Quanto a IA espera o cliente parar de escrever antes de responder (contado
 // desde que a mensagem chegou). Mensagem que já parece completa (pergunta ou

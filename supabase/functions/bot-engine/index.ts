@@ -4,7 +4,7 @@ import { timingSafeEqual } from "../_shared/security.ts";
 import { clinicHasFeature } from "../_shared/plan.ts";
 import { classifyUnmatchedInput } from "../_shared/botInput.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
-import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildSystemPrompt, remainingQuietMs } from "../_shared/aiAssistant.ts";
+import { AI_TOOL_END, AI_TOOL_SAVE_NAME, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildContactContext, buildSystemPrompt, normalizeCustomerName, remainingQuietMs } from "../_shared/aiAssistant.ts";
 import { runInBackground } from "../_shared/transcription.ts";
 import { FUNNEL_PROMPT, FUNNEL_TOOLS, FUNNEL_TOOL_ADD, ensureOpenDeal } from "../_shared/funnel.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
@@ -17,7 +17,9 @@ const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 // Modelo da etapa de IA. Pode ser trocado por variável de ambiente sem deploy de código.
 // Haiku: o mais barato, suficiente para conversa de atendimento com esforço baixo
 const AI_MODEL = Deno.env.get("AI_MODEL") ?? "claude-haiku-5-5";
-const AI_MAX_HISTORY_MESSAGES = 40;
+// Memória da IA: o atendimento inteiro, até o limite de respostas por
+// atendimento (buildChatTurns corta). Este teto só protege a consulta.
+const AI_HISTORY_FETCH_LIMIT = 600;
 const AI_TRANSFER_TEXT = "Vou passar sua conversa para alguém da nossa equipe. Aguarde um momento, por favor.";
 // Limite de respostas da IA no mesmo atendimento (clinic_ai_settings)
 const AI_DEFAULT_MAX_REPLIES_PER_CONVERSATION = 20;
@@ -823,7 +825,11 @@ async function getConversation(supabase, clinicId, conversationId) {
   return data ?? null;
 }
 async function getContact(supabase, contactId) {
-  const { data, error } = await supabase.from("contacts").select("id, phone, name").eq("id", contactId).maybeSingle();
+  let { data, error } = await supabase.from("contacts").select("id, phone, name, name_confirmed_at").eq("id", contactId).maybeSingle();
+  // Sem a coluna (migration não aplicada): segue sem saber se o nome é confirmado
+  if (error?.code === "42703") {
+    ({ data, error } = await supabase.from("contacts").select("id, phone, name").eq("id", contactId).maybeSingle());
+  }
   if (error) {
     console.error("getContact error:", error);
     return null;
@@ -1137,7 +1143,7 @@ async function getAiHistory(supabase, conversationId, sessionStartedAt, claimedA
   // Mensagem apagada pela equipe não vale mais para a IA
   .is("deleted_at", null).gte("created_at", since).order("created_at", {
     ascending: false
-  }).limit(AI_MAX_HISTORY_MESSAGES);
+  }).limit(AI_HISTORY_FETCH_LIMIT);
   if (error) {
     console.error("getAiHistory error:", error);
     return [];
@@ -1173,6 +1179,24 @@ const AI_TOOLS = [
       },
       required: [
         "motivo"
+      ],
+      additionalProperties: false
+    }
+  },
+  {
+    name: AI_TOOL_SAVE_NAME,
+    description: "Salva no cadastro o nome que o cliente disse ser o dele (ou a correção do nome). Nos próximos atendimentos você já vai saber o nome.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        nome: {
+          type: "string",
+          description: "Nome do cliente como ele disse, com iniciais maiúsculas. Ex.: João Paulo"
+        }
+      },
+      required: [
+        "nome"
       ],
       additionalProperties: false
     }
@@ -1393,12 +1417,14 @@ async function recordAiTokens(supabase, clinicId, usage) {
     node.ai_funnel_enabled ? clinicHasFeature(supabase, clinicId, "scheduled_messages") : false,
     getConversationContactId(supabase, conversationId)
   ]);
-  const turns = buildChatTurns(history);
+  // Limite de respostas com o mesmo cliente neste atendimento. Também é o
+  // tamanho da memória: a IA lembra as últimas maxReplies falas do cliente
+  const maxReplies = Number(settings?.max_replies_per_conversation) || AI_DEFAULT_MAX_REPLIES_PER_CONVERSATION;
+  const turns = buildChatTurns(history, maxReplies);
   // Nada do cliente para responder: não gasta resposta do mês
   if (turns.length === 0) return;
-  // Limite de respostas com o mesmo cliente neste atendimento: passa para a
-  // equipe com um aviso educado, sem gastar resposta do mês
-  const maxReplies = Number(settings?.max_replies_per_conversation) || AI_DEFAULT_MAX_REPLIES_PER_CONVERSATION;
+  // Chegou ao limite: passa para a equipe com um aviso educado, sem gastar
+  // resposta do mês
   if (repliesSoFar >= maxReplies) {
     logStep("ai_conversation_limit", {
       conversationId,
@@ -1490,6 +1516,16 @@ async function recordAiTokens(supabase, clinicId, usage) {
       console.error("runAiReply agenda catalog error:", err);
     }
   }
+  // Nome do cliente: muda a cada conversa, então vai fora do cache, com a hora
+  let contactName = params.contact?.name ?? null;
+  let contactConfirmedAt = params.contact?.name_confirmed_at ?? null;
+  const dynamic = ()=>[
+      clock,
+      buildContactContext({
+        name: contactName,
+        name_confirmed_at: contactConfirmedAt
+      })
+    ].filter(Boolean).join("\n\n");
   const aiTurns = [
     ...turns
   ];
@@ -1499,7 +1535,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
     try {
       // Última rodada: chega de consultar a agenda, a IA responde ao cliente
       response = await callClaude(system, aiTurns, tools, {
-        dynamic: clock,
+        dynamic: dynamic(),
         forceText: round >= AI_MAX_TOOL_ROUNDS
       });
     } catch (err) {
@@ -1514,7 +1550,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
       stopReason: response.stop_reason,
       round
     });
-    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD)) : [];
+    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD || block.name === AI_TOOL_SAVE_NAME)) : [];
     if (agendaCalls.length === 0) break;
     // Alguém assumiu a conversa enquanto a IA pensava: não mexe na agenda
     if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) {
@@ -1525,7 +1561,18 @@ async function recordAiTokens(supabase, clinicId, usage) {
     }
     const results = [];
     for (const call of agendaCalls){
-      const outcome = call.name === FUNNEL_TOOL_ADD ? await runFunnelTool(ensureDeal, funnelEvent, call.input) : await runAgendaTool(agendaCtx, call.name, call.input);
+      let outcome;
+      if (call.name === AI_TOOL_SAVE_NAME) {
+        outcome = await saveContactName(supabase, clinicId, contactId, call.input?.nome);
+        if (outcome.savedName) {
+          contactName = outcome.savedName;
+          contactConfirmedAt = new Date().toISOString();
+        }
+      } else if (call.name === FUNNEL_TOOL_ADD) {
+        outcome = await runFunnelTool(ensureDeal, funnelEvent, call.input);
+      } else {
+        outcome = await runAgendaTool(agendaCtx, call.name, call.input);
+      }
       // Marcou horário: o cliente entra no funil e o agendamento fica ligado
       // à negociação (marcar como atendido leva a negociação para ganho)
       if (funnelOn) {
@@ -1539,11 +1586,13 @@ async function recordAiTokens(supabase, clinicId, usage) {
         tool: call.name,
         isError: Boolean(outcome.isError)
       });
-      agendaLog.push({
-        name: call.name,
-        input: call.input,
-        result: outcome.result
-      });
+      if (call.name !== AI_TOOL_SAVE_NAME) {
+        agendaLog.push({
+          name: call.name,
+          input: call.input,
+          result: outcome.result
+        });
+      }
       // Aviso na conversa só para a equipe (marcou, desmarcou, confirmou)
       for (const event of outcome.events ?? []){
         await insertConversationEvent(supabase, conversationId, event.type, {
@@ -1618,8 +1667,39 @@ async function recordAiTokens(supabase, clinicId, usage) {
     });
   }
 }
-/** Ferramenta que a IA usa no meio da resposta (agenda, funil). */ function isActionTool(name) {
-  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD;
+/** Ferramenta que a IA usa no meio da resposta (agenda, funil, nome). */ function isActionTool(name) {
+  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD || name === AI_TOOL_SAVE_NAME;
+}
+/** salvar_nome_cliente: grava o nome no cadastro como confirmado. */ async function saveContactName(supabase, clinicId, contactId, input) {
+  const parsed = normalizeCustomerName(input);
+  if ("error" in parsed) {
+    return {
+      result: `Nome não salvo (${parsed.error}). Siga o atendimento normalmente.`,
+      isError: true
+    };
+  }
+  if (!contactId) {
+    return {
+      result: "Não foi possível salvar o nome agora. Siga o atendimento normalmente.",
+      isError: true
+    };
+  }
+  const { error } = await supabase.from("contacts").update({
+    name: parsed.name,
+    name_confirmed_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  }).eq("id", contactId).eq("clinic_id", clinicId);
+  if (error) {
+    console.error("saveContactName error:", error);
+    return {
+      result: "Não foi possível salvar o nome agora. Siga o atendimento normalmente.",
+      isError: true
+    };
+  }
+  return {
+    result: `Nome salvo: ${parsed.name}. Continue o atendimento.`,
+    savedName: parsed.name
+  };
 }
 async function getConversationContactId(supabase, conversationId) {
   const { data, error } = await supabase.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle();
