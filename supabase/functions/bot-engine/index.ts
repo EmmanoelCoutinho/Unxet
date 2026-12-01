@@ -109,13 +109,12 @@ async function handleRequest(req) {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     // Consultas que não dependem umas das outras vão juntas: cada ida ao banco
     // uma de cada vez atrasava a resposta do bot
-    const [inboundMessage, conversation, channelConnection, hasBots, binding, inboundCount] = await Promise.all([
+    const [inboundMessage, conversation, channelConnection, hasBots, binding] = await Promise.all([
       getMessageById(supabase, body.messageId, body.conversationId),
       getConversation(supabase, body.clinicId, body.conversationId),
       getChannelConnection(supabase, body.clinicId, body.channelConnectionId),
       clinicHasFeature(supabase, body.clinicId, "bots"),
-      getActiveBinding(supabase, body.clinicId, body.channelConnectionId),
-      getInboundCount(supabase, body.conversationId)
+      getActiveBinding(supabase, body.clinicId, body.channelConnectionId)
     ]);
     if (!inboundMessage) {
       return json(404, {
@@ -143,10 +142,11 @@ async function handleRequest(req) {
         error: "channelConnectionId does not match conversation"
       });
     }
-    const [contact, bot, prefetchedSession] = await Promise.all([
+    const [contact, bot, prefetchedSession, inboundCount] = await Promise.all([
       getContact(supabase, conversation.contact_id),
       binding ? getBot(supabase, body.clinicId, binding.bot_id) : null,
-      binding ? getActiveSession(supabase, body.conversationId, binding.bot_id, body.channelConnectionId) : null
+      binding ? getActiveSession(supabase, body.conversationId, binding.bot_id, body.channelConnectionId) : null,
+      getInboundCount(supabase, body.conversationId, inboundMessage.created_at)
     ]);
     if (!contact?.phone) {
       return json(400, {
@@ -797,11 +797,17 @@ async function getMessageById(supabase, messageId, conversationId) {
   }
   return data ?? null;
 }
-async function getInboundCount(supabase, conversationId) {
-  const { count, error } = await supabase.from("messages").select("*", {
+/**
+ * Mensagens do cliente até esta (inclusive). Contar as que chegaram depois
+ * fazia duas mensagens gravadas juntas (webhook atrasado) não abrirem a
+ * sessão: nenhuma se via como a primeira e o cliente ficava sem resposta.
+ */ async function getInboundCount(supabase, conversationId, upToCreatedAt) {
+  let query = supabase.from("messages").select("*", {
     count: "exact",
     head: true
   }).eq("conversation_id", conversationId).eq("direction", DIRECTION_INBOUND);
+  if (upToCreatedAt) query = query.lte("created_at", upToCreatedAt);
+  const { count, error } = await query;
   if (error) {
     console.error("getInboundCount error:", error);
     return null;
