@@ -395,6 +395,7 @@ export const botsService = {
         ai_instructions: n.ai_instructions ?? null,
         ai_handoff_department_id: n.ai_handoff_department_id ?? null,
         ai_agenda_enabled: n.ai_agenda_enabled ?? false,
+        ai_funnel_enabled: n.ai_funnel_enabled ?? false,
       }));
 
       if (nodePayloads.length === 0) return { data: newBot, error: null };

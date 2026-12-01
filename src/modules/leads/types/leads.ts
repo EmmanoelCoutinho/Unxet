@@ -3,7 +3,8 @@ import type { ScheduledAttachment } from "../../scheduledMessages/utils/attachme
 
 export type StageKind = "open" | "won" | "lost";
 export type DealStatus = StageKind;
-export type DealSource = "manual" | "conversation" | "campaign";
+// ai: criada pela IA do bot; agenda: atendimento marcado como realizado
+export type DealSource = "manual" | "conversation" | "campaign" | "ai" | "agenda";
 export type TaskType = "call" | "message" | "meeting" | "other";
 
 export type PipelineStage = {
