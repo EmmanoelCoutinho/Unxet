@@ -87,6 +87,8 @@ export type BotNodeRow = {
   ai_handoff_department_id?: string | null;
   // Etapa de IA: pode consultar e marcar horários na Agenda
   ai_agenda_enabled?: boolean | null;
+  // Etapa de IA: pode pôr o cliente no funil de vendas
+  ai_funnel_enabled?: boolean | null;
   created_at?: string | null;
   updated_at?: string | null;
 };
@@ -102,6 +104,7 @@ export type CreateBotNodeInput = {
   ai_instructions?: string | null;
   ai_handoff_department_id?: string | null;
   ai_agenda_enabled?: boolean | null;
+  ai_funnel_enabled?: boolean | null;
 };
 
 export type UpdateBotNodeInput = Partial<
@@ -115,6 +118,7 @@ export type UpdateBotNodeInput = Partial<
     | "ai_instructions"
     | "ai_handoff_department_id"
     | "ai_agenda_enabled"
+    | "ai_funnel_enabled"
   >
 >;
 

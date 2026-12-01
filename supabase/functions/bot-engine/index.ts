@@ -6,6 +6,7 @@ import { classifyUnmatchedInput } from "../_shared/botInput.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildSystemPrompt, remainingQuietMs } from "../_shared/aiAssistant.ts";
 import { runInBackground } from "../_shared/transcription.ts";
+import { FUNNEL_PROMPT, FUNNEL_TOOLS, FUNNEL_TOOL_ADD, ensureOpenDeal } from "../_shared/funnel.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, DEFAULT_TIMEZONE, buildAgendaClock, buildAgendaMemory, buildAgendaPrompt, formatAgendaLog, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
@@ -848,7 +849,7 @@ async function getBot(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getRootNode(supabase, clinicId, botId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
   if (error) {
     console.error("getRootNode error:", error);
     return null;
@@ -856,7 +857,7 @@ async function getRootNode(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getNodeById(supabase, clinicId, nodeId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
   if (error) {
     console.error("getNodeById error:", error);
     return null;
@@ -1374,14 +1375,17 @@ async function recordAiTokens(supabase, clinicId, usage) {
     return handoff("ai_not_configured", UNRECOGNIZED_HANDOFF_TEXT);
   }
   await waitForTranscripts(supabase, conversationId, session.started_at);
-  const [settings, companyName, departmentName, history, repliesSoFar, clinicTimeZone, agendaMemory] = await Promise.all([
+  const [settings, companyName, departmentName, history, repliesSoFar, clinicTimeZone, agendaMemory, funnelOn, contactId] = await Promise.all([
     getAiSettings(supabase, clinicId),
     getClinicName(supabase, clinicId),
     getDepartmentName(supabase, clinicId, node.ai_handoff_department_id),
     getAiHistory(supabase, conversationId, session.started_at, params.claimedAt ?? null),
     countAiReplies(supabase, conversationId, session.id),
     getClinicTimeZone(supabase, clinicId),
-    node.ai_agenda_enabled ? getAgendaMemory(supabase, conversationId, session.id) : null
+    node.ai_agenda_enabled ? getAgendaMemory(supabase, conversationId, session.id) : null,
+    // Funil de vendas: ligado na etapa e no plano da empresa
+    node.ai_funnel_enabled ? clinicHasFeature(supabase, clinicId, "scheduled_messages") : false,
+    getConversationContactId(supabase, conversationId)
   ]);
   const turns = buildChatTurns(history);
   // Nada do cliente para responder: não gasta resposta do mês
@@ -1424,12 +1428,35 @@ async function recordAiTokens(supabase, clinicId, usage) {
     now: new Date(),
     timeZone: clinicTimeZone
   });
+  if (funnelOn) {
+    system = `${system}\n\n${FUNNEL_PROMPT}`;
+    tools = [
+      ...tools,
+      ...FUNNEL_TOOLS
+    ];
+  }
+  // Negociação do cliente no funil (criada uma vez por resposta, no máximo)
+  const ensureDeal = (title, value = null)=>ensureOpenDeal(supabase, {
+      clinicId,
+      contactId,
+      conversationId,
+      title,
+      value
+    });
+  const funnelEvent = async (deal)=>{
+    if (!deal.created) return;
+    await insertConversationEvent(supabase, conversationId, "deal_created", {
+      deal_id: deal.dealId,
+      deal_title: deal.title,
+      stage_name: deal.stageName,
+      by: "ai",
+      bot_id: bot.id,
+      conversation_bot_session_id: session.id
+    });
+  };
   if (node.ai_agenda_enabled) {
     try {
-      const [catalog, { data: conv }] = await Promise.all([
-        loadAgendaCatalog(supabase, clinicId),
-        supabase.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle()
-      ]);
+      const catalog = await loadAgendaCatalog(supabase, clinicId);
       system = `${system}\n\n${buildAgendaPrompt({
         services: catalog.services,
         professionals: catalog.professionals
@@ -1442,14 +1469,14 @@ async function recordAiTokens(supabase, clinicId, usage) {
         buildAgendaMemory(agendaMemory)
       ].filter(Boolean).join("\n\n");
       tools = [
-        ...AI_TOOLS,
+        ...tools,
         ...AGENDA_TOOLS
       ];
       agendaCtx = {
         supabase,
         clinicId,
         conversationId,
-        contactId: conv?.contact_id ?? null,
+        contactId,
         timeZone: catalog.timeZone
       };
     } catch (err) {
@@ -1481,7 +1508,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
       stopReason: response.stop_reason,
       round
     });
-    const agendaCalls = agendaCtx && response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && AGENDA_TOOL_NAMES.has(block.name)) : [];
+    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD)) : [];
     if (agendaCalls.length === 0) break;
     // Alguém assumiu a conversa enquanto a IA pensava: não mexe na agenda
     if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) {
@@ -1492,7 +1519,15 @@ async function recordAiTokens(supabase, clinicId, usage) {
     }
     const results = [];
     for (const call of agendaCalls){
-      const outcome = await runAgendaTool(agendaCtx, call.name, call.input);
+      const outcome = call.name === FUNNEL_TOOL_ADD ? await runFunnelTool(ensureDeal, funnelEvent, call.input) : await runAgendaTool(agendaCtx, call.name, call.input);
+      // Marcou horário: o cliente entra no funil e o agendamento fica ligado
+      // à negociação (marcar como atendido leva a negociação para ganho)
+      if (funnelOn) {
+        for (const event of outcome.events ?? []){
+          if (event.type !== "appointment_booked") continue;
+          await linkAppointmentToDeal(supabase, ensureDeal, funnelEvent, event.metadata, call.input?.servico_id);
+        }
+      }
       logStep("ai_agenda_tool", {
         conversationId,
         tool: call.name,
@@ -1522,7 +1557,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
     }
     // Transferir/encerrar junto com a agenda, ou rodadas demais: segue com
     // esta resposta
-    const otherTool = response.content.some((block)=>block.type === "tool_use" && !AGENDA_TOOL_NAMES.has(block.name));
+    const otherTool = response.content.some((block)=>block.type === "tool_use" && !isActionTool(block.name));
     if (otherTool) break;
     aiTurns.push({
       role: "assistant",
@@ -1542,7 +1577,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
     return handoff("ai_refusal", AI_TRANSFER_TEXT);
   }
   const text = response.content.filter((block)=>block.type === "text").map((block)=>block.text).join("\n").trim();
-  const toolUse = response.content.find((block)=>block.type === "tool_use" && !AGENDA_TOOL_NAMES.has(block.name));
+  const toolUse = response.content.find((block)=>block.type === "tool_use" && !isActionTool(block.name));
   if (toolUse?.name === AI_TOOL_TRANSFER) {
     const summary = typeof toolUse.input?.motivo === "string" ? toolUse.input.motivo : null;
     return handoff("ai_transfer", text || AI_TRANSFER_TEXT, summary);
@@ -1575,6 +1610,45 @@ async function recordAiTokens(supabase, clinicId, usage) {
         cause: "ai_end"
       }
     });
+  }
+}
+/** Ferramenta que a IA usa no meio da resposta (agenda, funil). */ function isActionTool(name) {
+  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD;
+}
+async function getConversationContactId(supabase, conversationId) {
+  const { data, error } = await supabase.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle();
+  if (error) console.error("getConversationContactId error:", error);
+  return data?.contact_id ?? null;
+}
+/** funil_adicionar: negociação aberta do cliente, criando se precisar. */ async function runFunnelTool(ensureDeal, funnelEvent, input) {
+  const deal = await ensureDeal(String(input?.interesse ?? ""));
+  if (deal.error || !deal.dealId) {
+    return {
+      result: `Não foi possível colocar no funil: ${deal.error ?? "erro"}. Siga o atendimento normalmente.`,
+      isError: true
+    };
+  }
+  await funnelEvent(deal);
+  return {
+    result: deal.created ? `Cliente colocado no funil: "${deal.title}"${deal.stageName ? `, etapa ${deal.stageName}` : ""}.` : `O cliente já está no funil ("${deal.title}"). Nada mudou.`
+  };
+}
+/** Horário marcado pela IA: negociação do cliente (preço do serviço) ligada ao agendamento. */ async function linkAppointmentToDeal(supabase, ensureDeal, funnelEvent, metadata, serviceId) {
+  try {
+    let price = null;
+    if (serviceId) {
+      const { data: service } = await supabase.from("agenda_services").select("price").eq("id", serviceId).maybeSingle();
+      price = service?.price != null ? Number(service.price) : null;
+    }
+    const deal = await ensureDeal(metadata?.service_name || "Atendimento", price);
+    if (!deal.dealId) return;
+    await funnelEvent(deal);
+    const { error } = await supabase.from("appointments").update({
+      deal_id: deal.dealId
+    }).eq("id", metadata.appointment_id);
+    if (error) console.error("linkAppointmentToDeal update error:", error);
+  } catch (err) {
+    console.error("linkAppointmentToDeal error:", err);
   }
 }
 async function executeNode(params) {
