@@ -1,15 +1,19 @@
 -- =============================================================================
--- Nome confirmado do cliente (memória da IA entre atendimentos)
+-- Memória da IA entre atendimentos
 --
--- contacts.name começa com o nome do perfil do WhatsApp, que pode não ser o
--- nome real ("Jp 🔥", "Loja do Zé"). name_confirmed_at marca quando o nome
--- passou a ser o de verdade:
---  - a equipe mudou o nome na Carteira de clientes (contact_update);
---  - a IA do bot salvou o nome que o cliente disse (bot-engine, ferramenta
---    salvar_nome_cliente).
--- Com o nome confirmado, a IA chama o cliente pelo nome em todo atendimento
--- e não pergunta de novo.
+-- 1. name_confirmed_at: contacts.name começa com o nome do perfil do WhatsApp,
+--    que pode não ser o nome real ("Jp 🔥", "Loja do Zé"). Quando a equipe
+--    muda o nome na Carteira de clientes (contact_update), o nome passa a ser
+--    confirmado e a IA usa sem perguntar.
+-- 2. ai_name: o nome que o cliente disse para a IA (ferramenta
+--    salvar_nome_cliente do bot-engine). Só a IA usa: o nome do cadastro é o
+--    que a equipe escolheu e a IA nunca muda.
+-- 3. ai_summary / ai_summary_until: resumo dos atendimentos anteriores, feito
+--    pela IA na primeira resposta de um atendimento novo, com as mensagens até
+--    ai_summary_until. No atendimento seguinte, só as mensagens depois dessa
+--    data entram no resumo novo.
 --
+-- Só as edge functions (service role) escrevem nessas colunas.
 -- contact_update é a mesma da 20261128000000, mais o name_confirmed_at.
 --
 -- Ordem de deploy: esta migration, depois as functions (bot-engine).
@@ -18,7 +22,16 @@
 begin;
 
 alter table public.contacts
-  add column if not exists name_confirmed_at timestamptz;
+  add column if not exists name_confirmed_at timestamptz,
+  add column if not exists ai_name text,
+  add column if not exists ai_summary text,
+  add column if not exists ai_summary_until timestamptz;
+
+alter table public.contacts
+  drop constraint if exists contacts_ai_name_length,
+  add constraint contacts_ai_name_length check (ai_name is null or char_length(ai_name) <= 80),
+  drop constraint if exists contacts_ai_summary_length,
+  add constraint contacts_ai_summary_length check (ai_summary is null or char_length(ai_summary) <= 4000);
 
 create or replace function public.contact_update(
   p_contact_id uuid,
