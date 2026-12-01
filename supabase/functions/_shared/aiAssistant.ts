@@ -199,15 +199,13 @@ export const aiUsageNotification = (warning: AiUsageWarning) =>
 
 // Quanto a IA espera o cliente parar de escrever antes de responder (contado
 // desde que a mensagem chegou). Mensagem que já parece completa (pergunta ou
-// texto longo) espera menos; áudio espera mais, para dar tempo à transcrição.
+// texto longo) espera menos. A transcrição de áudio é esperada à parte.
 export const AI_QUIET_MS = 3000;
 export const AI_QUIET_COMPLETE_MS = 1000;
-export const AI_QUIET_AUDIO_MS = 4000;
 const COMPLETE_TEXT_LENGTH = 80;
 
 export const aiQuietMs = (msg: { type?: string | null; text?: string | null }) => {
   const type = String(msg.type ?? "text");
-  if (type === "audio") return AI_QUIET_AUDIO_MS;
   if (type !== "text") return AI_QUIET_MS;
   const text = String(msg.text ?? "").trim();
   if (/[?？]\s*$/u.test(text) || text.length >= COMPLETE_TEXT_LENGTH) {

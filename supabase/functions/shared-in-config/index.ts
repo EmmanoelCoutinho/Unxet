@@ -432,6 +432,18 @@ serve(async (req)=>{
         });
       }
     }
+    // ── 10a. Job de transcrição de áudio ──────────────────────────────────
+    // Antes do bot: a IA espera a transcrição para entender o áudio (antes o
+    // job só começava depois de o bot responder, e a IA via só "[áudio]").
+    // Sem arquivo no Storage a mensagem fica FAILED (botão de reprocessar),
+    // em vez de "carregando" para sempre.
+    if (isAudioMessage) {
+      const queued = await queueTranscription(supabase, {
+        messageId: insertedMsg.id,
+        storagePath: audioStoragePath
+      });
+      runInBackground(queued?.done);
+    }
     // ── 10. Bot-engine ────────────────────────────────────────────────────
     // Mensagens interativas NUNCA devem sinalizar reopenedFromClosed=true:
     // isso faria o engine cancelar a sessão em curso e reiniciar o fluxo,
@@ -514,16 +526,6 @@ serve(async (req)=>{
       if (evErr) {
         console.error("Erro ao inserir evento de reabertura:", evErr);
       }
-    }
-    // ── 12. Job de transcrição de áudio ───────────────────────────────────
-    // Sem arquivo no Storage a mensagem fica FAILED (botão de reprocessar),
-    // em vez de "carregando" para sempre.
-    if (isAudioMessage) {
-      const queued = await queueTranscription(supabase, {
-        messageId: insertedMsg.id,
-        storagePath: audioStoragePath
-      });
-      runInBackground(queued?.done);
     }
     return new Response("OK", {
       status: 200

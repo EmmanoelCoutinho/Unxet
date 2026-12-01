@@ -242,16 +242,23 @@ const formatPrice = (value: unknown) => {
   return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 };
 
-/** Trecho "## Agenda" das instruções, com o que existe para marcar hoje. */
+/**
+ * Data e hora de agora, num bloco separado das instruções: elas ficam iguais
+ * entre uma resposta e outra e podem ser reaproveitadas pelo cache da API
+ * (mais rápido e mais barato).
+ */
+export const buildAgendaClock = (params: { now: Date; timeZone: string }) => {
+  const p = localParts(params.now, params.timeZone);
+  const today = `${WEEKDAYS[p.weekday]}, ${pad(p.day)}/${pad(p.month)}/${p.year}, ${pad(p.hour)}:${pad(p.minute)}`;
+  return `Agora é ${today} (no fuso da empresa). Use esta data para entender "hoje", "amanhã" e os dias da semana.`;
+};
+
+/** Trecho "## Agenda" das instruções, com o que existe para marcar. */
 export const buildAgendaPrompt = (params: {
-  now: Date;
-  timeZone: string;
   services: AgendaService[];
   professionals: AgendaProfessional[];
 }) => {
-  const { now, timeZone, services, professionals } = params;
-  const p = localParts(now, timeZone);
-  const today = `${WEEKDAYS[p.weekday]}, ${pad(p.day)}/${pad(p.month)}/${p.year}, ${pad(p.hour)}:${pad(p.minute)}`;
+  const { services, professionals } = params;
 
   const serviceLines = services.map((s) => {
     const price = formatPrice(s.price);
@@ -274,7 +281,7 @@ export const buildAgendaPrompt = (params: {
 
   return [
     "## Agenda",
-    `Você pode marcar, remarcar, confirmar e desmarcar horários do cliente desta conversa. Agora é ${today} (no fuso da empresa).`,
+    "Você pode marcar, remarcar, confirmar e desmarcar horários do cliente desta conversa. A data e a hora de agora vêm no fim destas instruções.",
     "Serviços:",
     serviceLines.length > 0 ? serviceLines.join("\n") : "- (nenhum serviço cadastrado)",
     "Profissionais:",
