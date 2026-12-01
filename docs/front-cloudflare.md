@@ -21,7 +21,9 @@ branch secundária abre a branch de produção.
 
 Workers & Pages → Create → Pages → conectar o GitHub.
 
-- Build: `npm ci --ignore-scripts && npm run build`. Saída: `dist`.
+- Build do `unxet-app`: `npm ci --ignore-scripts && npm run build`. Saída: `dist`.
+- Build do `unxet-app-develop`: `npm ci --ignore-scripts && npm run build:develop`
+  (inclui a trava de acesso, abaixo). Saída: `dist`.
 - `NODE_VERSION=22` e `SKIP_DEPENDENCY_INSTALL=1`: o repositório tem `yarn.lock`
   e `package-lock.json`, e a Cloudflare não deve instalar por conta própria.
 - **Previews desligados no `unxet-app`**, para nenhum usar o banco da produção.
@@ -34,6 +36,20 @@ Workers & Pages → Create → Pages → conectar o GitHub.
   os valores do develop.
 
 Depois de mudar uma variável é preciso publicar de novo: ela entra no build.
+
+## Trava de acesso do develop
+
+O develop pede usuário e senha antes de entregar qualquer página
+(`cloudflare/develop-gate`). Errou, a página fica em branco.
+
+- No `unxet-app-develop` → Settings → Variables and Secrets, crie `GATE_USER` e
+  `GATE_PASSWORD` como **Secret**, em Production e em Preview, e publique de novo.
+  Nunca com `VITE_`: iriam para o código público.
+- Sem as duas, o site não abre (503).
+- Não há limite de tentativas: use senha longa e aleatória.
+- **Nunca** use `build:develop` no `unxet-app`.
+- Cada arquivo do develop conta como requisição de Worker, na mesma cota da fila
+  de entrada. Em Settings → Runtime, deixe **Fail closed**.
 
 ## Virar um domínio
 
