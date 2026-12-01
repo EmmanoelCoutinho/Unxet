@@ -16,6 +16,7 @@ import {
   MessageCircleIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
+  PackageIcon,
   Settings2Icon,
   SparklesIcon,
   TagIcon,
@@ -145,6 +146,7 @@ const allSidebarItems: SidebarItem[] = [
     planFeature: "scheduled_messages",
     group: "vendas",
   },
+  { label: "Catálogo", icon: PackageIcon, path: "/inbox/catalog", group: "vendas" },
   {
     label: "Campanhas",
     icon: MegaphoneIcon,

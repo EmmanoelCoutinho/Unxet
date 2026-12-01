@@ -88,6 +88,7 @@ const QuickMessagesPage = lazy(() =>
 );
 const FileLibraryPage = lazy(() => import("./pages/FileLibraryPage"));
 const AgendaPage = lazy(() => import("./pages/AgendaPage"));
+const CatalogPage = lazy(() => import("./pages/CatalogPage"));
 const AgendaSettingsPage = lazy(() => import("./pages/AgendaSettingsPage"));
 const BlockedContactsPage = lazy(() => import("./pages/BlockedContactsPage"));
 const TutorialsPage = lazy(() => import("./pages/TutorialsPage"));
@@ -302,6 +303,7 @@ function RoutedApp() {
             <Route path="quick-messages" element={<QuickMessagesPage />} />
             <Route path="files" element={<FileLibraryPage />} />
             <Route path="agenda" element={<AgendaPage />} />
+            <Route path="catalog" element={<CatalogPage />} />
             <Route path="agenda/settings" element={<RequirePermission permission="agenda.manage"><AgendaSettingsPage /></RequirePermission>} />
             <Route path="blocked" element={<RequirePermission permission="contacts.block"><BlockedContactsPage /></RequirePermission>} />
             <Route path="tutorials" element={<TutorialsPage />} />

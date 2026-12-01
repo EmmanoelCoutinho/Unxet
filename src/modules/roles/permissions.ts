@@ -14,6 +14,7 @@ export type Permission =
   | "leads.all"
   | "campaigns.all"
   | "meta_templates.create"
+  | "catalog.manage"
   | "agenda.manage"
   | "bots.manage"
   | "ai.manage"
@@ -96,6 +97,12 @@ export const PERMISSIONS: PermissionInfo[] = [
     group: "Vendas e marketing",
     label: "Criar modelos da Meta",
     description: "Envia modelos de mensagem para a Meta aprovar.",
+  },
+  {
+    key: "catalog.manage",
+    group: "Vendas e marketing",
+    label: "Gerenciar o catálogo",
+    description: "Cadastra, edita e apaga produtos e fotos. Sem isso, só consulta.",
   },
   {
     key: "agenda.manage",

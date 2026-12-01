@@ -2,7 +2,7 @@ import { AI_ASSISTANT_ENABLED } from "../lib/aiAssistantFlag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import { Link } from "react-router-dom";
-import { CheckIcon, ListIcon, SparklesIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, ListIcon, PackageIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import { Button } from "../components/ui/Button";
 import { Toggle } from "../components/ui/Toggle";
 import { Card } from "../components/ui/Card";
@@ -149,6 +149,7 @@ export const BotNodesEditor = ({
     aiDepartmentId: "",
     aiAgenda: false,
     aiFunnel: false,
+    aiCatalog: false,
     name,
     message: "",
     // Inclui as chaves das etapas removidas ainda não salvas
@@ -166,14 +167,18 @@ export const BotNodesEditor = ({
   const handleChangeKind = async (kind: FlowStage["kind"]) => {
     if (!current || !flow || current.kind === kind) return;
     const buttons = optionsOf(flow, current.id).length;
-    if (kind === "ai" && buttons > 0) {
+    if (kind !== "menu" && buttons > 0) {
+      const who =
+        kind === "ai"
+          ? "quem conduz a conversa a partir daqui é a IA."
+          : "no lugar deles o cliente recebe a lista de produtos.";
       const ok = await confirm({
-        title: "Trocar para atendimento com IA?",
+        title: kind === "ai" ? "Trocar para atendimento com IA?" : "Trocar para Catálogo?",
         description:
           buttons === 1
-            ? "O botão desta etapa sai: quem conduz a conversa a partir daqui é a IA."
-            : `Os ${buttons} botões desta etapa saem: quem conduz a conversa a partir daqui é a IA.`,
-        confirmLabel: "Trocar para IA",
+            ? `O botão desta etapa sai: ${who}`
+            : `Os ${buttons} botões desta etapa saem: ${who}`,
+        confirmLabel: kind === "ai" ? "Trocar para IA" : "Trocar para Catálogo",
       });
       if (!ok) return;
     }
@@ -181,7 +186,7 @@ export const BotNodesEditor = ({
     mutate((f) => ({
       stages: f.stages.map((s) => (s.id === stageId ? { ...s, kind } : s)),
       options:
-        kind === "ai" ? f.options.filter((o) => o.stageId !== stageId) : f.options,
+        kind !== "menu" ? f.options.filter((o) => o.stageId !== stageId) : f.options,
     }));
     setOpenOptionId(null);
   };
@@ -364,6 +369,32 @@ export const BotNodesEditor = ({
       from: flow.stages.find((s) => s.id === o.stageId),
     }));
 
+  const departmentField =
+    departments.length > 0 ? (
+      <div>
+        <label
+          htmlFor="stage-ai-department"
+          className="mb-1.5 block text-[13px] font-semibold text-slate-700"
+        >
+          Quando precisar de uma pessoa, passar para
+        </label>
+        <select
+          id="stage-ai-department"
+          value={current.aiDepartmentId}
+          disabled={!editable}
+          onChange={(e) => updateStage({ aiDepartmentId: e.target.value })}
+          className="w-full rounded-[10px] border border-slate-200 bg-white p-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-[3px] focus:ring-blue-500/20"
+        >
+          <option value="">Fila geral da equipe</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    ) : null;
+
   return (
     <div className="flex flex-col gap-4">
       {canManageBots ? (
@@ -467,18 +498,23 @@ export const BotNodesEditor = ({
               ) : null}
             </div>
 
-            {aiContracted || current.kind === "ai" ? (
               <div
                 role="radiogroup"
                 aria-label="Tipo da etapa"
-                className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1"
+                className={[
+                  "grid gap-1 rounded-xl bg-slate-100 p-1",
+                  aiContracted || current.kind === "ai" ? "sm:grid-cols-3" : "sm:grid-cols-2",
+                ].join(" ")}
               >
                 {(
                   [
                     { kind: "menu", label: "Mensagem com botões", Icon: ListIcon },
+                    { kind: "catalog", label: "Catálogo", Icon: PackageIcon },
                     { kind: "ai", label: "Atendimento com IA", Icon: SparklesIcon },
                   ] as const
-                ).map(({ kind, label, Icon }) => {
+                )
+                  .filter(({ kind }) => kind !== "ai" || aiContracted || current.kind === "ai")
+                  .map(({ kind, label, Icon }) => {
                   const active = current.kind === kind;
                   return (
                     <button
@@ -501,7 +537,6 @@ export const BotNodesEditor = ({
                   );
                 })}
               </div>
-            ) : null}
 
             {current.kind === "ai" && !aiContracted ? (
               <p className="rounded-lg bg-orange-50 px-3 py-2 text-[13px] text-orange-800">
@@ -515,7 +550,11 @@ export const BotNodesEditor = ({
                 htmlFor="stage-message"
                 className="mb-1.5 block text-[13px] font-semibold text-slate-700"
               >
-                {current.kind === "ai" ? "Mensagem de abertura (opcional)" : "Mensagem"}
+                {current.kind === "ai"
+                  ? "Mensagem de abertura (opcional)"
+                  : current.kind === "catalog"
+                    ? "Texto antes da lista (opcional)"
+                    : "Mensagem"}
               </label>
               {current.kind === "ai" ? (
                 <p className="mb-2 text-xs leading-relaxed text-slate-500">
@@ -532,6 +571,8 @@ export const BotNodesEditor = ({
                 placeholder={
                   current.kind === "ai"
                     ? "Ex.: Oi! Sou a assistente da loja. Como posso ajudar?"
+                    : current.kind === "catalog"
+                    ? "Veja nossos produtos e escolha um para receber as fotos e os detalhes:"
                     : "Escreva o que o bot diz nesta etapa…"
                 }
                 className="w-full resize-y rounded-[10px] border border-slate-100 bg-slate-50 p-3 text-sm leading-relaxed text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-blue-500/20"
@@ -566,30 +607,14 @@ export const BotNodesEditor = ({
                   className="w-full resize-y rounded-[10px] border border-slate-100 bg-slate-50 p-3 text-sm leading-relaxed text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-blue-500/20"
                 />
               </div>
-              {departments.length > 0 ? (
-                <div>
-                  <label
-                    htmlFor="stage-ai-department"
-                    className="mb-1.5 block text-[13px] font-semibold text-slate-700"
-                  >
-                    Quando precisar de uma pessoa, passar para
-                  </label>
-                  <select
-                    id="stage-ai-department"
-                    value={current.aiDepartmentId}
-                    disabled={!editable}
-                    onChange={(e) => updateStage({ aiDepartmentId: e.target.value })}
-                    className="w-full rounded-[10px] border border-slate-200 bg-white p-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-[3px] focus:ring-blue-500/20"
-                  >
-                    <option value="">Fila geral da equipe</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : null}
+              {departmentField}
+              <Toggle
+                checked={current.aiCatalog}
+                disabled={!editable}
+                onChange={(checked) => updateStage({ aiCatalog: checked })}
+                label="Pode mostrar o Catálogo"
+                helper="A IA procura os produtos ativos do Catálogo, informa preço e descrição e manda as fotos ao cliente."
+              />
               <Toggle
                 checked={current.aiAgenda}
                 disabled={!editable}
@@ -611,6 +636,18 @@ export const BotNodesEditor = ({
                 pessoa, quando não sabe a resposta ou quando o objetivo foi
                 cumprido. Se o cliente se despedir, ela encerra.
               </p>
+            </div>
+          ) : current.kind === "catalog" ? (
+            <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5">
+              <p className="text-[13px] leading-relaxed text-slate-600">
+                O cliente recebe a lista dos produtos ativos, com preço. Ao escolher um, recebe as fotos (até 10) e a
+                descrição, e pode ver outros produtos, voltar ao início ou falar com um atendente. Os produtos ficam em{" "}
+                <Link to="/inbox/catalog" className="text-blue-700 hover:text-blue-900">
+                  Catálogo
+                </Link>
+                .
+              </p>
+              {departmentField}
             </div>
           ) : (
           <OptionsCard
