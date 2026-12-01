@@ -20,7 +20,7 @@ próxima versão como **Em teste**. Na produção, nenhum dos dois aparece.
 2. Abra o PR com base na `develop`. O card vai para **Em revisão**.
 3. Se a mudança for visível para quem usa o app, escreva o que mudou em
    `NEXT_RELEASE` (`src/modules/changelog/releases.ts`), em linguagem de cliente.
-4. Merge do PR: a Vercel publica em develop.unxet.com.br e, se o PR mexeu em
+4. Merge do PR: a hospedagem do front publica em develop.unxet.com.br e, se o PR mexeu em
    `supabase/`, o GitHub aplica as migrations e publica as functions no
    develop. O card vai para **Em teste**.
 5. Testou e está tudo certo: card em **Pronto para produção**.
@@ -42,7 +42,7 @@ Quando todos os cards do bloco estiverem em **Pronto para produção**:
    das tarefas. O CI bloqueia se `NEXT_RELEASE` não estiver vazia.
 3. Faça o merge com **Create a merge commit** (não use squash, senão a
    `develop` e a `main` se separam).
-4. A Vercel publica em app.unxet.com.br e o workflow **Supabase (deploy)**
+4. A hospedagem do front publica em app.unxet.com.br e o workflow **Supabase (deploy)**
    aplica as migrations e depois as functions na produção. Acompanhe em
    Actions até ficar verde. (Para exigir aprovação antes, marque **Required
    reviewers** no ambiente `supabase-production`.)
@@ -67,7 +67,8 @@ Quando todos os cards do bloco estiverem em **Pronto para produção**:
 
 ## Configuração (uma vez só)
 
-- **Vercel**: domínio `develop.unxet.com.br` ligado ao branch `develop`;
+- **Front**: migração para o Cloudflare Pages em `docs/front-cloudflare.md`.
+- **Vercel** (até a virada): domínio `develop.unxet.com.br` ligado ao branch `develop`;
   variável `VITE_APP_URL=https://develop.unxet.com.br` em Preview, só para o
   branch `develop`.
 - **Supabase develop** (Authentication → URL Configuration): Site URL
