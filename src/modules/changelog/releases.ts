@@ -92,6 +92,18 @@ const RELEASE_ENTRIES: ReleaseEntry[] = [
         kind: "fixed",
         text: "Agendamento pela IA: remarcar funciona mesmo quando o cliente já tem o máximo de horários marcados, e o horário escolhido entre as opções oferecidas é marcado mais rápido.",
       },
+      {
+        kind: "new",
+        text: "Assistente de IA no funil de vendas: com a nova opção \"Pode colocar o cliente no funil de vendas\" na etapa de IA do bot, a IA cria a negociação quando o cliente mostra interesse em um serviço ou marca um horário.",
+      },
+      {
+        kind: "new",
+        text: "Agenda e funil juntos: ao marcar um agendamento como Atendido, a negociação do cliente vai para Ganho no funil (ou é criada já como ganha, com o valor do serviço).",
+      },
+      {
+        kind: "new",
+        text: "Conversas: \"Adicionar ao funil\" no menu de três pontinhos cria a negociação do cliente sem sair do chat.",
+      },
     ],
   },
   {
