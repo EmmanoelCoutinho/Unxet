@@ -25,6 +25,30 @@ export const MAX_ACTIVE_PER_CONTACT = 3;
 // Horários livres devolvidos por consulta (a IA oferece alguns)
 const MAX_SLOTS_RETURNED = 24;
 
+// Parte do dia pedida pelo cliente, em horas locais [início, fim)
+const PERIODS: Record<string, [number, number]> = {
+  manha: [0, 12],
+  tarde: [12, 18],
+  noite: [18, 24],
+};
+const PERIOD_LABELS: Record<string, string> = { manha: "de manhã", tarde: "à tarde", noite: "à noite" };
+
+/** Até `n` itens espalhados pela lista (começo, meio e fim), na ordem. */
+export const spreadPick = <T,>(list: T[], n: number): T[] => {
+  if (list.length <= n) return list;
+  if (n <= 1) return list.slice(0, Math.max(0, n));
+  const picked: T[] = [];
+  const seen = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    const idx = Math.round((i * (list.length - 1)) / (n - 1));
+    if (!seen.has(idx)) {
+      seen.add(idx);
+      picked.push(list[idx]);
+    }
+  }
+  return picked;
+};
+
 const ID = { type: "string", description: "Id interno (nunca mostre ao cliente)." };
 
 export const AGENDA_TOOLS = [
@@ -43,8 +67,14 @@ export const AGENDA_TOOLS = [
         },
         data_inicial: { type: "string", description: "Primeiro dia da busca, no formato AAAA-MM-DD." },
         dias: { type: "integer", description: "Quantos dias olhar a partir da data inicial (1 a 7)." },
+        periodo: {
+          type: "string",
+          enum: ["qualquer", "manha", "tarde", "noite"],
+          description:
+            "Parte do dia que o cliente prefere: manha (antes das 12h), tarde (12h às 18h), noite (18h em diante) ou qualquer.",
+        },
       },
-      required: ["servico_id", "profissional_id", "data_inicial", "dias"],
+      required: ["servico_id", "profissional_id", "data_inicial", "dias", "periodo"],
       additionalProperties: false,
     },
   },
@@ -250,12 +280,13 @@ export const buildAgendaPrompt = (params: {
     "Profissionais:",
     professionalLines.length > 0 ? professionalLines.join("\n") : "- (nenhum profissional cadastrado)",
     `Como agendar:
-- Descubra o serviço e, se o cliente tiver preferência, o profissional e o dia. Depois consulte ${AGENDA_TOOL_SLOTS} e ofereça poucas opções (duas ou três), com dia da semana, data e hora.
+- Descubra o serviço e, se o cliente tiver preferência, o profissional, o dia e a parte do dia (manhã, tarde ou noite). Depois consulte ${AGENDA_TOOL_SLOTS} (com o período, se o cliente disse) e ofereça poucas opções (duas ou três), com dia da semana, data e hora.
 - Só marque (${AGENDA_TOOL_BOOK}) depois que o cliente escolher um horário que veio da consulta. Use o início exatamente como veio.
 - Depois de marcar, confirme para o cliente: serviço, profissional, dia e hora.
 - Para remarcar: marque o horário novo e depois desmarque o antigo (${AGENDA_TOOL_CANCEL}). Para ver o que já está marcado, use ${AGENDA_TOOL_LIST}.
 - Se o cliente confirmar presença em um horário marcado, use ${AGENDA_TOOL_CONFIRM}.
-- Nunca mostre ids ao cliente. Se não houver horário que sirva, ou o serviço não estiver na lista, transfira para a equipe.`,
+- Se a consulta não trouxer o que o cliente pediu, consulte de novo (outro período ou os dias seguintes) antes de desistir. Só transfira para a equipe se mesmo assim não houver horário que sirva, ou se o serviço não estiver na lista.
+- Nunca mostre ids ao cliente.`,
   ].join("\n");
 };
 
@@ -306,6 +337,7 @@ async function freeSlots(ctx: AgendaContext, input: any): Promise<AgendaToolOutc
   const from = parseLocalDate(input?.data_inicial);
   if (!from) return fail("data_inicial inválida. Use AAAA-MM-DD.");
   const days = Math.min(7, Math.max(1, Math.round(Number(input?.dias) || 1)));
+  const period = typeof input?.periodo === "string" && PERIODS[input.periodo] ? input.periodo : null;
 
   const { data, error } = await ctx.supabase.rpc("agenda_free_slots", {
     p_clinic_id: ctx.clinicId,
@@ -313,18 +345,28 @@ async function freeSlots(ctx: AgendaContext, input: any): Promise<AgendaToolOutc
     p_professional_id: input.profissional_id ?? null,
     p_from: from,
     p_days: days,
-    p_limit: 300,
+    // Com período, o filtro é feito aqui: busca o máximo para não perder as tardes
+    p_limit: period ? 500 : 300,
   });
   if (error) {
     console.error("agenda_free_slots error:", error);
     return fail("Não foi possível consultar a agenda agora.");
   }
-  const rows: any[] = data ?? [];
+  const allRows: any[] = data ?? [];
+  const rows = period
+    ? allRows.filter((row) => {
+        const hour = localParts(new Date(row.starts_at), ctx.timeZone).hour;
+        const [startHour, endHour] = PERIODS[period];
+        return hour >= startHour && hour < endHour;
+      })
+    : allRows;
   if (rows.length === 0) {
-    return { result: `Nenhum horário livre para este serviço entre ${from} e os ${days} dias seguintes.` };
+    const when = period ? ` ${PERIOD_LABELS[period]}` : "";
+    return { result: `Nenhum horário livre${when} para este serviço entre ${from} e os ${days} dias seguintes.` };
   }
 
-  // Espalha as opções pelos dias em vez de devolver só a primeira manhã
+  // Espalha as opções pelos dias e ao longo de cada dia, em vez de devolver só
+  // os primeiros horários da manhã
   const byDay = new Map<string, any[]>();
   for (const row of rows) {
     const key = toLocalIso(new Date(row.starts_at), ctx.timeZone).slice(0, 10);
@@ -332,7 +374,7 @@ async function freeSlots(ctx: AgendaContext, input: any): Promise<AgendaToolOutc
     byDay.get(key)!.push(row);
   }
   const perDay = Math.max(4, Math.floor(MAX_SLOTS_RETURNED / byDay.size));
-  const picked = Array.from(byDay.values()).flatMap((list) => list.slice(0, perDay)).slice(0, MAX_SLOTS_RETURNED);
+  const picked = Array.from(byDay.values()).flatMap((list) => spreadPick(list, perDay)).slice(0, MAX_SLOTS_RETURNED);
 
   const names = await loadNames(ctx, Array.from(new Set(picked.map((r) => r.professional_id))), []);
   const lines = picked.map((row) => {
@@ -340,7 +382,9 @@ async function freeSlots(ctx: AgendaContext, input: any): Promise<AgendaToolOutc
     const who = names.professional.get(row.professional_id) ?? "profissional";
     return `- inicio ${toLocalIso(start, ctx.timeZone)} (${formatSlotLabel(start, ctx.timeZone)}) com ${who} [profissional_id ${row.professional_id}]`;
   });
-  const more = rows.length > picked.length ? `\nHá mais horários nesses dias; peça outro período se precisar.` : "";
+  const more = rows.length > picked.length
+    ? `\nHá mais horários nesses dias. Se o cliente quiser outro horário, consulte de novo com o período (manha, tarde ou noite) ou outra data.`
+    : "";
   return { result: `Horários livres:\n${lines.join("\n")}${more}` };
 }
 

@@ -9,6 +9,7 @@ import {
   localIsoToDate,
   parseLocalDate,
   runAgendaTool,
+  spreadPick,
   toLocalIso,
 } from "./agendaTools";
 
@@ -237,6 +238,65 @@ describe("runAgendaTool", () => {
     expect(fakePast.updated).toHaveLength(0);
   });
 
+  // Dia cheio, de 30 em 30 min das 9h às 19h (horário de Brasília = UTC-3)
+  const fullDay = Array.from({ length: 20 }, (_, i) => {
+    const start = new Date(Date.UTC(2026, 10, 28, 12, 0) + i * 30 * 60_000);
+    return {
+      professional_id: PRO,
+      starts_at: start.toISOString(),
+      ends_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+    };
+  });
+
+  it("cliente que quer à tarde recebe só horários da tarde", async () => {
+    const fake = fakeSupabase({ slots: fullDay });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
+      servico_id: SVC,
+      profissional_id: null,
+      data_inicial: "2026-11-28",
+      dias: 1,
+      periodo: "tarde",
+    });
+    expect(out.isError).toBeFalsy();
+    expect(out.result).toContain("às 12:00");
+    expect(out.result).toContain("às 17:30");
+    expect(out.result).not.toContain("às 11:30");
+    expect(out.result).not.toContain("às 18:00");
+    expect(fake.rpcCalls[0].args.p_limit).toBe(500);
+  });
+
+  it("sem período, as opções vão da manhã ao fim do dia", async () => {
+    const many = Array.from({ length: 7 }, (_, d) =>
+      fullDay.map((row) => ({
+        ...row,
+        starts_at: new Date(new Date(row.starts_at).getTime() + d * 86_400_000).toISOString(),
+      })),
+    ).flat();
+    const fake = fakeSupabase({ slots: many });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
+      servico_id: SVC,
+      profissional_id: null,
+      data_inicial: "2026-11-28",
+      dias: 7,
+      periodo: "qualquer",
+    });
+    expect(out.result).toContain("sábado, 28/11 às 09:00");
+    expect(out.result).toContain("sábado, 28/11 às 18:30");
+    expect(out.result).toContain("consulte de novo com o período");
+  });
+
+  it("período sem horário livre avisa a parte do dia", async () => {
+    const fake = fakeSupabase({ slots: fullDay.slice(0, 4) });
+    const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
+      servico_id: SVC,
+      profissional_id: null,
+      data_inicial: "2026-11-28",
+      dias: 1,
+      periodo: "noite",
+    });
+    expect(out.result).toContain("Nenhum horário livre à noite");
+  });
+
   it("id inválido não chega no banco", async () => {
     const fake = fakeSupabase({});
     const out = await runAgendaTool(ctx(fake.client), AGENDA_TOOL_SLOTS, {
@@ -247,5 +307,13 @@ describe("runAgendaTool", () => {
     });
     expect(out.isError).toBe(true);
     expect(fake.rpcCalls).toHaveLength(0);
+  });
+});
+
+describe("spreadPick", () => {
+  it("pega começo, meio e fim, na ordem", () => {
+    expect(spreadPick([1, 2, 3, 4, 5, 6, 7, 8, 9], 3)).toEqual([1, 5, 9]);
+    expect(spreadPick([1, 2], 4)).toEqual([1, 2]);
+    expect(spreadPick([1, 2, 3], 1)).toEqual([1]);
   });
 });
