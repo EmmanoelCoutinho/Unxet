@@ -4,19 +4,23 @@
 // admin-implementation-account).
 
 // Sem caracteres que se confundem (0/O, 1/l/I): a senha é copiada à mão às vezes
-const ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*?";
 
 /** Senha temporária, mostrada uma única vez no painel. */
 export const generateTemporaryPassword = (length = 16) => {
-  let out = "";
-  // Descarta o resto para não favorecer as primeiras letras
-  const limit = 256 - (256 % ALPHABET.length);
-  while (out.length < length) {
-    for (const byte of crypto.getRandomValues(new Uint8Array(length))) {
-      if (byte < limit && out.length < length) out += ALPHABET[byte % ALPHABET.length];
+  // O Auth exige minúscula, maiúscula, número e caractere especial: sorteia de
+  // novo até ter os quatro (sem isso, ~1 em 3 senhas sairia faltando algum)
+  for (;;) {
+    let out = "";
+    // Descarta o resto para não favorecer as primeiras letras
+    const limit = 256 - (256 % ALPHABET.length);
+    while (out.length < length) {
+      for (const byte of crypto.getRandomValues(new Uint8Array(length))) {
+        if (byte < limit && out.length < length) out += ALPHABET[byte % ALPHABET.length];
+      }
     }
+    if (/[a-z]/.test(out) && /[A-Z]/.test(out) && /\d/.test(out) && /[^A-Za-z0-9]/.test(out)) return out;
   }
-  return out;
 };
 
 const DOMAIN = "unxet.com.br";

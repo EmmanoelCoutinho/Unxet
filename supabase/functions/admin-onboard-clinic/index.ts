@@ -20,7 +20,7 @@
  */
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { getAuthenticatedUser } from "../_shared/security.ts";
+import { getAuthenticatedUser, hasMfaSession } from "../_shared/security.ts";
 import { createImplementationUser } from "../_shared/implementationAccount.ts";
 
 const corsHeaders = {
@@ -85,6 +85,11 @@ serve(async (req) => {
     if (!platformAdmin) {
       log("forbidden_not_platform_admin", { requesterId: requester.id });
       return json(403, { error: "Forbidden" });
+    }
+    // Painel só com verificação em duas etapas (migration 20261217000000)
+    if (!hasMfaSession(req)) {
+      log("forbidden_mfa_required", { requesterId: requester.id });
+      return json(403, { error: "mfa_required" });
     }
 
     const body = await req.json().catch(() => ({}));
