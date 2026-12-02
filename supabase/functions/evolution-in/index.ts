@@ -474,7 +474,7 @@ async function handleWebhook(req) {
     }
     // Segredo compartilhado com a Evolution: configure a URL do webhook como
     // .../functions/v1/evolution-in?token=<EVOLUTION_WEBHOOK_SECRET>
-    // (ou envie o header x-webhook-secret). Sem o secret configurado, apenas avisa.
+    // (ou envie o header x-webhook-secret). Sem o secret configurado, recusa tudo.
     if (EVOLUTION_WEBHOOK_SECRET) {
       const provided = new URL(req.url).searchParams.get("token") ?? req.headers.get("x-webhook-secret") ?? "";
       // "Webhook by Events" cola o nome do evento depois do token (.../evolution-in?token=<secret>/messages-upsert)
@@ -485,7 +485,12 @@ async function handleWebhook(req) {
         });
       }
     } else {
-      console.warn("[SECURITY] evolution-in: EVOLUTION_WEBHOOK_SECRET não configurado — webhook aceita qualquer origem");
+      // Sem o segredo, qualquer um poderia forjar mensagens de clientes: recusa
+      // (o segredo está configurado na produção e no develop desde out/2026)
+      console.error("[SECURITY] evolution-in: EVOLUTION_WEBHOOK_SECRET não configurado — requisição recusada");
+      return new Response("Webhook secret not configured", {
+        status: 503
+      });
     }
     const body = await req.json();
     // Mensagem recuperada do histórico da Evolution pelo evolution-connection-sync
