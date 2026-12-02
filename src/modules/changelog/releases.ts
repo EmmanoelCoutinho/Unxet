@@ -86,6 +86,10 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     kind: "new",
     text: "Assistente de IA: com a opção \"Pode mostrar o Catálogo\" na etapa de IA do bot, a IA procura os produtos, informa o preço e manda as fotos na conversa.",
   },
+  {
+    kind: "new",
+    text: "Conversas: \"Produto\" no botão de anexos envia ao cliente as fotos de um produto do Catálogo, com nome, preço e descrição. No cadastro, o preço é digitado só com números e já aparece em reais.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [

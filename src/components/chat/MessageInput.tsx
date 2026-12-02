@@ -10,6 +10,7 @@ import {
   MessageSquareTextIcon,
   ContactIcon,
   FolderOpenIcon,
+  PackageIcon,
   Trash2Icon,
   MapPinIcon,
   StickerIcon,
@@ -35,6 +36,10 @@ import { StickerPicker } from "./StickerPicker";
 import type { SharedLocation } from "../../lib/sharedLocation";
 import { AttachmentTray, type PendingAttachment } from "./AttachmentTray";
 import { FileLibraryPicker, type PickedFile } from "./FileLibraryPicker";
+import { ProductPicker } from "../../modules/catalog/components/ProductPicker";
+import { productPhotoUrl } from "../../modules/catalog/api/catalog";
+import type { Product } from "../../modules/catalog/types";
+import { productMessages } from "../../modules/catalog/utils/catalog";
 import { QuotedMessage } from "./QuotedMessage";
 import { CloseButton } from "../ui/CloseButton";
 import type { MessageReplyPreview } from "../../types";
@@ -160,6 +165,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
   const [showFileLibrary, setShowFileLibrary] = useState(false);
+  const [showProducts, setShowProducts] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isSendingAudio, setIsSendingAudio] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -1229,6 +1235,15 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   };
 
+  // Produto do Catálogo: as fotos (já no Storage) com nome, preço e descrição,
+  // igual ao que o bot e a IA mandam. A fila da conversa mantém a ordem.
+  const sendProduct = (product: Product) => {
+    if (disabled) return;
+    for (const item of productMessages(product, { captionsSupported, photoUrl: productPhotoUrl })) {
+      onSend(item);
+    }
+  };
+
   const handleDocumentChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -1405,6 +1420,23 @@ export const MessageInput: React.FC<MessageInputProps> = ({
                     Banco de arquivos
                   </span>
                   <span className="text-xs text-gray-500">Abrir</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (disabled) return;
+                    setShowAttachments(false);
+                    setShowProducts(true);
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-3 text-sm hover:bg-gray-100 transition-colors sm:py-2"
+                >
+                  <span className="flex items-center gap-2 text-gray-800">
+                    <PackageIcon className="w-4 h-4" />
+                    Produto
+                  </span>
+                  <span className="text-xs text-gray-500">Catálogo</span>
                 </button>
 
                 {allowContacts && (
@@ -1614,6 +1646,13 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         clinicId={clinicId}
         onClose={() => setShowFileLibrary(false)}
         onSelect={sendLibraryFile}
+      />
+
+      <ProductPicker
+        open={showProducts && !disabled}
+        clinicId={clinicId}
+        onClose={() => setShowProducts(false)}
+        onSelect={sendProduct}
       />
 
       {allowContacts && (
