@@ -74,6 +74,52 @@ const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "
 
 export const formatPrice = (price: number | null) => (price === null ? "Sob consulta" : currency.format(price));
 
+// numeric(12, 2): até 12 dígitos contando os centavos
+const PRICE_MAX_DIGITS = 12;
+
+/**
+ * Campo de preço com máscara de real: só números, e cada dígito entra pelos
+ * centavos ("4990" vira "R$ 49,90"). Apagar tudo deixa vazio (sob consulta).
+ */
+export const maskPriceInput = (value: string) => {
+  const digits = value.replace(/\D/g, "").slice(0, PRICE_MAX_DIGITS);
+  // Menos de 3 dígitos só com zeros: a pessoa apagou o preço
+  if (!digits || (digits.length < 3 && /^0+$/.test(digits))) return "";
+  const cents = digits.replace(/^0+(?=\d{3})/, "").padStart(3, "0");
+  const reais = cents.slice(0, -2).replace(/\B(?=(\d{3})+$)/g, ".");
+  return `R$ ${reais},${cents.slice(-2)}`;
+};
+
+/** Legenda do produto: nome, preço e descrição (mesma do bot). */
+export const productCaption = (product: { name: string; price: number | null; description: string | null }) => {
+  const name = product.name.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+  const head = `*${name}*\n${formatPrice(product.price).replace(/\s/g, " ")}`;
+  const description = product.description?.trim();
+  return (description ? `${head}\n\n${description}` : head).slice(0, 1024);
+};
+
+export type ProductMessage = { type: "image" | "text"; text?: string; mediaUrl?: string; mediaMimeType?: string };
+
+/**
+ * Mensagens para enviar o produto na conversa: as fotos na ordem, com a
+ * legenda na primeira. Canal sem legenda (Instagram, Messenger): fotos e depois
+ * o texto. Sem foto: só o texto.
+ */
+export const productMessages = (
+  product: { name: string; price: number | null; description: string | null; photos: string[] },
+  options: { captionsSupported: boolean; photoUrl: (path: string) => string },
+): ProductMessage[] => {
+  const caption = productCaption(product);
+  const photos: ProductMessage[] = product.photos.slice(0, MAX_PHOTOS).map((path, index) => ({
+    type: "image",
+    mediaUrl: options.photoUrl(path),
+    mediaMimeType: path.endsWith(".png") ? "image/png" : "image/jpeg",
+    ...(index === 0 && options.captionsSupported ? { text: caption } : {}),
+  }));
+  if (photos.length > 0 && options.captionsSupported) return photos;
+  return [...photos, { type: "text", text: caption }];
+};
+
 /** Palavras da busca; mesma regra de public.catalog_normalize (products.search_text). */
 export const searchWords = (value: string) =>
   value
