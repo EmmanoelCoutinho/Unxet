@@ -4,7 +4,6 @@ import { toast } from "react-toastify";
 import { Button } from "../../../components/ui/Button";
 import { SecureImage } from "../../../components/ui/SecureImage";
 import { Toggle } from "../../../components/ui/Toggle";
-import { moneyInput } from "../../../lib/money";
 import { AgendaModal, FIELD_CLASS, LABEL_CLASS } from "../../agenda/components/AgendaModal";
 import { catalogErrorMessage, productPhotoUrl } from "../api/catalog";
 import { useCatalogActions } from "../hooks/useCatalog";
@@ -15,6 +14,7 @@ import {
   NAME_MAX,
   PHOTO_ACCEPT,
   addPhotos,
+  maskPriceInput,
   movePhoto,
   validateProduct,
   type PhotoDraft,
@@ -30,7 +30,7 @@ export const ProductModal: React.FC<{
 }> = ({ clinicId, product, onClose }) => {
   const actions = useCatalogActions(clinicId);
   const [name, setName] = useState(product?.name ?? "");
-  const [price, setPrice] = useState(moneyInput(product?.price ?? null));
+  const [price, setPrice] = useState(maskPriceInput(product?.price?.toFixed(2) ?? ""));
   const [description, setDescription] = useState(product?.description ?? "");
   const [active, setActive] = useState(product?.active ?? true);
   const [photos, setPhotos] = useState<PhotoDraft[]>(() =>
@@ -109,9 +109,9 @@ export const ProductModal: React.FC<{
             <input
               id="product-price"
               type="text"
-              inputMode="decimal"
+              inputMode="numeric"
               value={price}
-              onChange={(event) => setPrice(event.target.value)}
+              onChange={(event) => setPrice(maskPriceInput(event.target.value))}
               placeholder="Sob consulta"
               className={`${FIELD_CLASS} mt-1`}
             />

@@ -4,6 +4,8 @@ import {
   addPhotos,
   checkPhoto,
   formatPrice,
+  maskPriceInput,
+  productMessages,
   movePhoto,
   productPhotoPath,
   searchWords,
@@ -87,6 +89,57 @@ describe("validateProduct", () => {
     for (const price of ["abc", "-5", "99999999999", "Infinity"]) {
       expect(validateProduct({ ...base, price }).ok).toBe(false);
     }
+  });
+});
+
+describe("maskPriceInput", () => {
+  it("só aceita números e preenche os centavos da direita para a esquerda", () => {
+    expect(maskPriceInput("")).toBe("");
+    expect(maskPriceInput("5")).toBe("R$ 0,05");
+    expect(maskPriceInput("4990")).toBe("R$ 49,90");
+    expect(maskPriceInput("abc129990xyz")).toBe("R$ 1.299,90");
+    expect(maskPriceInput("R$ 1.299,905")).toBe("R$ 12.999,05");
+  });
+
+  it("apagar tudo deixa sob consulta; zeros à esquerda somem", () => {
+    expect(maskPriceInput("R$ 0,0")).toBe("");
+    expect(maskPriceInput("R$ 0,00")).toBe("R$ 0,00");
+    expect(maskPriceInput("000150")).toBe("R$ 1,50");
+  });
+
+  it("valor guardado vira texto mascarado e volta igual", () => {
+    for (const value of [0, 1.5, 49.9, 1299.9, 1234567.89]) {
+      const masked = maskPriceInput(value.toFixed(2));
+      expect(validateProduct({ name: "x", price: masked, description: "" })).toMatchObject({ value: { price: value } });
+    }
+  });
+
+  it("não passa do tamanho do banco", () => {
+    expect(maskPriceInput("9".repeat(20))).toBe("R$ 9.999.999.999,99");
+  });
+});
+
+describe("productMessages", () => {
+  const url = (path: string) => `https://x/${path}`;
+  const product = { name: "*Boné*", price: 49.9, description: "Preto", photos: ["c/products/a.jpg", "c/products/b.png"] };
+
+  it("fotos em ordem, legenda (nome, preço e descrição) na primeira", () => {
+    expect(productMessages(product, { captionsSupported: true, photoUrl: url })).toEqual([
+      { type: "image", mediaUrl: "https://x/c/products/a.jpg", mediaMimeType: "image/jpeg", text: "*Boné*\nR$ 49,90\n\nPreto" },
+      { type: "image", mediaUrl: "https://x/c/products/b.png", mediaMimeType: "image/png" },
+    ]);
+  });
+
+  it("canal sem legenda: fotos e depois o texto", () => {
+    const list = productMessages(product, { captionsSupported: false, photoUrl: url });
+    expect(list.map((m) => m.type)).toEqual(["image", "image", "text"]);
+    expect(list[0]).not.toHaveProperty("text");
+  });
+
+  it("sem foto vai só o texto; sem preço, sob consulta", () => {
+    expect(productMessages({ ...product, price: null, description: null, photos: [] }, { captionsSupported: true, photoUrl: url })).toEqual([
+      { type: "text", text: "*Boné*\nSob consulta" },
+    ]);
   });
 });
 
