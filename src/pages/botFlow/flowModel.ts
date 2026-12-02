@@ -12,7 +12,8 @@ import {
 export type FlowAction = "" | "stage" | "human" | "message" | "end";
 
 // "menu": mensagem com botões. "ai": a IA conversa com o cliente.
-export type FlowStageKind = "menu" | "ai";
+// "catalog": lista os produtos do Catálogo e manda as fotos do escolhido.
+export type FlowStageKind = "menu" | "ai" | "catalog";
 
 export type FlowStage = {
   id: string;
@@ -20,7 +21,8 @@ export type FlowStage = {
   isRoot: boolean;
   kind: FlowStageKind;
   name: string;
-  // Na etapa de IA é a mensagem de abertura (opcional)
+  // Na etapa de IA é a mensagem de abertura e no Catálogo o texto da lista
+  // (opcionais)
   message: string;
   nodeKey: string;
   aiInstructions: string;
@@ -29,6 +31,8 @@ export type FlowStage = {
   aiAgenda: boolean;
   // Etapa de IA: põe o cliente no funil de vendas
   aiFunnel: boolean;
+  // Etapa de IA: procura produtos no Catálogo e manda as fotos
+  aiCatalog: boolean;
 };
 
 export type FlowOption = {
@@ -95,7 +99,7 @@ export const fromRows = (
     id: n.id,
     isNew: false,
     isRoot: n.node_key === BOT_ROOT_NODE_KEY,
-    kind: n.node_type === "ai" ? "ai" : "menu",
+    kind: n.node_type === "ai" ? "ai" : n.node_type === "catalog" ? "catalog" : "menu",
     name: n.title ?? "",
     message: n.message ?? "",
     nodeKey: n.node_key,
@@ -103,6 +107,7 @@ export const fromRows = (
     aiDepartmentId: n.ai_handoff_department_id ?? "",
     aiAgenda: Boolean(n.ai_agenda_enabled),
     aiFunnel: Boolean(n.ai_funnel_enabled),
+    aiCatalog: Boolean(n.ai_catalog_enabled),
   }));
 
   const options: FlowOption[] = [];
@@ -144,9 +149,12 @@ export const getOptionWarning = (o: FlowOption) => {
   return null;
 };
 
-// Na etapa de IA a abertura é opcional; o que ela precisa é saber o objetivo
+// Na etapa de IA a abertura é opcional; o que ela precisa é saber o objetivo.
+// O Catálogo tem texto padrão e não precisa de mais nada.
 export const isStageIncomplete = (state: FlowState, stage: FlowStage) =>
-  stage.kind === "ai"
+  stage.kind === "catalog"
+    ? false
+    : stage.kind === "ai"
     ? !stage.aiInstructions.trim()
     : !stage.message.trim() ||
       optionsOf(state, stage.id).some((o) => getOptionWarning(o) !== null);
@@ -158,9 +166,10 @@ export const toStageColumns = (s: FlowStage) => ({
   node_type: s.kind,
   ai_instructions: s.kind === "ai" ? s.aiInstructions.trim() || null : null,
   ai_handoff_department_id:
-    s.kind === "ai" ? s.aiDepartmentId || null : null,
+    s.kind !== "menu" ? s.aiDepartmentId || null : null,
   ai_agenda_enabled: s.kind === "ai" ? s.aiAgenda : false,
   ai_funnel_enabled: s.kind === "ai" ? s.aiFunnel : false,
+  ai_catalog_enabled: s.kind === "ai" ? s.aiCatalog : false,
 });
 
 // Colunas gravadas para um botão. `stageRealId` e `resolveStageId` trocam os
@@ -218,7 +227,7 @@ export const nextNodeKey = (stages: Array<Pick<FlowStage, "nodeKey">>) => {
 };
 
 const stageSignature = (s: FlowStage) =>
-  JSON.stringify([s.name, s.message, s.kind, s.aiInstructions, s.aiDepartmentId, s.aiAgenda, s.aiFunnel]);
+  JSON.stringify([s.name, s.message, s.kind, s.aiInstructions, s.aiDepartmentId, s.aiAgenda, s.aiFunnel, s.aiCatalog]);
 const optionSignature = (o: FlowOption, index: number) =>
   JSON.stringify([
     o.stageId,

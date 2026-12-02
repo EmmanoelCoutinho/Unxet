@@ -10,6 +10,9 @@ import { FUNNEL_PROMPT, FUNNEL_TOOLS, FUNNEL_TOOL_ADD, ensureOpenDeal } from "..
 import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, DEFAULT_TIMEZONE, buildAgendaClock, buildAgendaMemory, buildAgendaPrompt, formatAgendaLog, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
+import { buildCatalogList, buildProductActions, catalogPageOf, loadCatalogPage, loadProduct, parseCatalogChoice, photosLeft, productPhotoMime, sendProductPhotos } from "../_shared/catalog.ts";
+import { CATALOG_PROMPT, CATALOG_TOOLS, CATALOG_TOOL_NAMES, createCatalogContext, runCatalogTool } from "../_shared/catalogTools.ts";
+import { MEDIA_BUCKET } from "../_shared/media.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const INTERNAL_BOT_SECRET = Deno.env.get("INTERNAL_BOT_SECRET") ?? "";
@@ -36,6 +39,7 @@ const DIRECTION_INBOUND = "inbound";
 const DIRECTION_OUTBOUND = "outbound";
 const MESSAGE_TYPE_TEXT = "text";
 const MESSAGE_TYPE_INTERACTIVE = "interactive";
+const MESSAGE_TYPE_IMAGE = "image";
 const SESSION_STATUS_ACTIVE = "active";
 const SESSION_STATUS_COMPLETED = "completed";
 const SESSION_STATUS_CANCELLED = "cancelled";
@@ -455,7 +459,7 @@ async function handleRequest(req) {
         action: "ai_reply"
       });
     }
-    if (currentNode.node_type !== "menu") {
+    if (currentNode.node_type !== "menu" && currentNode.node_type !== "catalog") {
       await revealConversation(supabase, body.conversationId);
       return json(200, {
         ok: true,
@@ -501,7 +505,36 @@ async function handleRequest(req) {
           ].filter(Boolean)
         }));
     }
-    const options = await getOptionsByNodeId(supabase, currentNode.id);
+    const isCatalog = currentNode.node_type === "catalog";
+    if (isCatalog) {
+      let choice = null;
+      for (const input of [
+        ...pendingInputs
+      ].reverse()){
+        choice = parseCatalogChoice(input.candidates, activeSession.catalog_state);
+        if (choice) break;
+      }
+      if (choice) {
+        await processCatalogChoice({
+          supabase,
+          clinicId: body.clinicId,
+          conversationId: body.conversationId,
+          channelConnectionId: body.channelConnectionId,
+          bot,
+          contact,
+          channelConnection,
+          session: activeSession,
+          node: currentNode,
+          claimedAt: inboundMessage.created_at
+        }, choice);
+        return json(200, {
+          ok: true,
+          action: "catalog_choice",
+          choice: choice.type
+        });
+      }
+    }
+    const options = isCatalog ? [] : await getOptionsByNodeId(supabase, currentNode.id);
     // A mensagem mais recente que bater com uma opção é a escolha do cliente
     let selectedOption = null;
     let selectedRawInput = selectedOptionValue;
@@ -864,7 +897,7 @@ async function getBot(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getRootNode(supabase, clinicId, botId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled, ai_catalog_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
   if (error) {
     console.error("getRootNode error:", error);
     return null;
@@ -872,7 +905,7 @@ async function getRootNode(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getNodeById(supabase, clinicId, nodeId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled, ai_catalog_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
   if (error) {
     console.error("getNodeById error:", error);
     return null;
@@ -890,7 +923,7 @@ async function getOptionsByNodeId(supabase, nodeId) {
   return data ?? [];
 }
 async function getActiveSession(supabase, conversationId, botId, channelConnectionId) {
-  const { data, error } = await supabase.from("conversation_bot_sessions").select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason").eq("conversation_id", conversationId).eq("bot_id", botId).eq("channel_connection_id", channelConnectionId).eq("status", SESSION_STATUS_ACTIVE).order("started_at", {
+  const { data, error } = await supabase.from("conversation_bot_sessions").select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason, catalog_state").eq("conversation_id", conversationId).eq("bot_id", botId).eq("channel_connection_id", channelConnectionId).eq("status", SESSION_STATUS_ACTIVE).order("started_at", {
     ascending: false
   }).limit(1).maybeSingle();
   if (error) {
@@ -912,7 +945,7 @@ async function createSession(params) {
     started_at: now,
     last_interaction_at: now,
     updated_at: now
-  }).select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason").maybeSingle();
+  }).select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason, catalog_state").maybeSingle();
   // Já existe sessão ativa na conversa (ux_conversation_bot_sessions_one_active_per_conversation):
   // outra execução chegou primeiro. Null em vez de erro.
   if (error?.code === "23505") {
@@ -1564,6 +1597,33 @@ async function recordAiTokens(supabase, clinicId, usage) {
       conversation_bot_session_id: session.id
     });
   };
+  // Catálogo ligado na etapa: a IA procura produtos e manda as fotos
+  let catalogCtx = null;
+  if (node.ai_catalog_enabled) {
+    system = `${system}\n\n${CATALOG_PROMPT}`;
+    tools = [
+      ...tools,
+      ...CATALOG_TOOLS
+    ];
+    catalogCtx = createCatalogContext({
+      supabase,
+      clinicId,
+      sendImage: (storagePath, caption)=>sendBotImage({
+          supabase,
+          clinicId,
+          channelConnectionId,
+          conversationId,
+          channelConnection,
+          bot,
+          session,
+          storagePath,
+          caption,
+          nodeContext
+        }),
+      shouldContinue: ()=>isStillAiTurn(supabase, session.id, conversationId, claimedAt),
+      photosLeft: ()=>photosLeft(supabase, conversationId)
+    });
+  }
   if (node.ai_agenda_enabled) {
     try {
       const catalog = await loadAgendaCatalog(supabase, clinicId);
@@ -1631,7 +1691,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
       stopReason: response.stop_reason,
       round
     });
-    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD || block.name === AI_TOOL_SAVE_NAME)) : [];
+    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD || catalogCtx && CATALOG_TOOL_NAMES.has(block.name) || block.name === AI_TOOL_SAVE_NAME)) : [];
     if (agendaCalls.length === 0) break;
     // Alguém assumiu a conversa enquanto a IA pensava: não mexe na agenda
     if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) {
@@ -1642,10 +1702,13 @@ async function recordAiTokens(supabase, clinicId, usage) {
     }
     const results = [];
     for (const call of agendaCalls){
+      const isCatalogCall = CATALOG_TOOL_NAMES.has(call.name);
       let outcome;
       if (call.name === AI_TOOL_SAVE_NAME) {
         outcome = await saveContactName(supabase, clinicId, contactId, call.input?.nome);
         if (outcome.savedName) aiName = outcome.savedName;
+      } else if (isCatalogCall) {
+        outcome = await runCatalogTool(catalogCtx, call.name, call.input);
       } else if (call.name === FUNNEL_TOOL_ADD) {
         outcome = await runFunnelTool(ensureDeal, funnelEvent, call.input);
       } else {
@@ -1664,7 +1727,9 @@ async function recordAiTokens(supabase, clinicId, usage) {
         tool: call.name,
         isError: Boolean(outcome.isError)
       });
-      if (call.name !== AI_TOOL_SAVE_NAME) {
+      // O catálogo é consultado de novo a cada mensagem e o nome já fica no
+      // contato: os dois ficam fora da memória da agenda
+      if (!isCatalogCall && call.name !== AI_TOOL_SAVE_NAME) {
         agendaLog.push({
           name: call.name,
           input: call.input,
@@ -1715,10 +1780,14 @@ async function recordAiTokens(supabase, clinicId, usage) {
     const summary = typeof toolUse.input?.motivo === "string" ? toolUse.input.motivo : null;
     return handoff("ai_transfer", text || AI_TRANSFER_TEXT, summary);
   }
-  if (!text) {
+  // Só as fotos do produto já são a resposta
+  const photosAnswered = (catalogCtx?.photosSent ?? 0) > 0;
+  if (!text && !photosAnswered) {
     return handoff("ai_empty", AI_TRANSFER_TEXT);
   }
-  await send(text, true, agendaLog.length > 0 ? formatAgendaLog(agendaLog) : null);
+  if (text) {
+    await send(text, true, agendaLog.length > 0 ? formatAgendaLog(agendaLog) : null);
+  }
   if (toolUse?.name === AI_TOOL_END) {
     await insertConversationEvent(supabase, conversationId, "bot_flow_ended", {
       bot_id: bot.id,
@@ -1745,8 +1814,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
     });
   }
 }
-/** Ferramenta que a IA usa no meio da resposta (agenda, funil, nome). */ function isActionTool(name) {
-  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD || name === AI_TOOL_SAVE_NAME;
+/** Ferramenta que a IA usa no meio da resposta (agenda, funil, catálogo, nome). */ function isActionTool(name) {
+  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD || CATALOG_TOOL_NAMES.has(name) || name === AI_TOOL_SAVE_NAME;
 }
 /**
  * salvar_nome_cliente: guarda o nome que o cliente disse, só para a IA. O
@@ -1858,6 +1927,9 @@ async function executeNode(params) {
       claimedAt: params.aiInboundAt ?? null
     });
     return;
+  }
+  if (node.node_type === "catalog") {
+    return sendCatalogPage(params, 0);
   }
   if (node.node_type === "menu") {
     const options = await getOptionsByNodeId(supabase, node.id);
@@ -2093,6 +2165,10 @@ async function handleInvalidOption(params) {
     await revealConversation(supabase, conversationId);
     return;
   }
+  if (node.node_type === "catalog") {
+    await sendCatalogPage(params, catalogPageOf(session.catalog_state));
+    return;
+  }
   const options = await getOptionsByNodeId(supabase, node.id);
   const interactivePayload = buildInteractiveMenuPayload(node, options);
   const fallbackText = buildMenuText(node, options);
@@ -2132,6 +2208,194 @@ async function handleInvalidOption(params) {
       }
     });
   }
+}
+// ---------------------------------------------------------------------------
+// Etapa Catálogo
+// ---------------------------------------------------------------------------
+const CATALOG_EMPTY_TEXT = "No momento não temos produtos no catálogo. Vou passar sua conversa para alguém da nossa equipe. Aguarde um momento, por favor.";
+const CATALOG_UNAVAILABLE_TEXT = "Este produto não está mais disponível.";
+function catalogNodeContext(node) {
+  return {
+    nodeId: node.id,
+    nodeKey: node.node_key,
+    nodeType: node.node_type
+  };
+}
+/** "Voltar ao início" só quando há um menu de botões para onde voltar. */ async function getCatalogMenuNode(params) {
+  const root = await getRootNode(params.supabase, params.clinicId, params.bot.id);
+  return root && root.id !== params.node.id && root.node_type === "menu" ? root : null;
+}
+/** Guarda a lista antes de enviar: o cliente pode responder o número na hora. */ async function saveCatalogState(supabase, session, state) {
+  const { error } = await supabase.from("conversation_bot_sessions").update({
+    catalog_state: state
+  }).eq("id", session.id);
+  if (error) throw new Error(`saveCatalogState failed: ${error.message}`);
+  session.catalog_state = state;
+}
+async function handoffFromCatalog(params, reason, text) {
+  const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node } = params;
+  try {
+    await sendBotText({
+      supabase,
+      clinicId,
+      channelConnectionId,
+      conversationId,
+      channelConnection,
+      bot,
+      text,
+      session,
+      nodeContext: {
+        ...catalogNodeContext(node),
+        nodeType: "handoff_message"
+      }
+    });
+  } catch (err) {
+    // Sem o aviso a conversa ainda precisa chegar a um atendente
+    console.error("catalog handoff send error:", err);
+  }
+  await handoffConversation(supabase, conversationId, node.ai_handoff_department_id ?? null);
+  await insertConversationEvent(supabase, conversationId, "bot_handoff_to_human", {
+    bot_id: bot.id,
+    conversation_bot_session_id: session.id,
+    reason
+  });
+  await insertBotEvent(supabase, {
+    clinicId,
+    conversationId,
+    botId: bot.id,
+    conversationBotSessionId: session.id,
+    nodeId: node.id,
+    eventType: "human_handoff",
+    payload: {
+      reason
+    }
+  });
+  await finishSession({
+    supabase,
+    sessionId: session.id,
+    status: SESSION_STATUS_COMPLETED,
+    endedReason: "handoff"
+  });
+  return {
+    sessionFinished: true
+  };
+}
+async function sendCatalogPage(params, page) {
+  const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node } = params;
+  let list;
+  try {
+    const [catalog, menuNode] = await Promise.all([
+      loadCatalogPage(supabase, clinicId, page),
+      getCatalogMenuNode(params)
+    ]);
+    if (catalog.products.length === 0) {
+      return handoffFromCatalog(params, "catalog_empty", CATALOG_EMPTY_TEXT);
+    }
+    list = buildCatalogList({
+      ...catalog,
+      message: node.message ?? "",
+      title: node.title ?? "",
+      canGoToMenu: Boolean(menuNode)
+    });
+    await saveCatalogState(supabase, session, list.state);
+  } catch (err) {
+    // Catálogo fora do ar não pode deixar o cliente sem resposta
+    console.error("sendCatalogPage error:", err);
+    return handoffFromCatalog(params, "catalog_error", UNRECOGNIZED_HANDOFF_TEXT);
+  }
+  await sendBotInteractive({
+    supabase,
+    clinicId,
+    channelConnectionId,
+    conversationId,
+    channelConnection,
+    bot,
+    session,
+    interactive: list.interactive,
+    fallbackText: list.text,
+    nodeContext: catalogNodeContext(node)
+  });
+}
+async function processCatalogChoice(params, choice) {
+  const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node, claimedAt } = params;
+  await resetInvalidAttempts(supabase, session.id);
+  await insertBotEvent(supabase, {
+    clinicId,
+    conversationId,
+    botId: bot.id,
+    conversationBotSessionId: session.id,
+    nodeId: node.id,
+    eventType: "option_selected",
+    payload: {
+      catalog: choice
+    }
+  });
+  if (choice.type === "human") {
+    return handoffFromCatalog(params, "catalog_human", AI_TRANSFER_TEXT);
+  }
+  if (choice.type === "menu") {
+    const menuNode = await getCatalogMenuNode(params);
+    if (menuNode) {
+      return executeNode({
+        ...params,
+        node: menuNode
+      });
+    }
+  }
+  const page = choice.type === "page" ? choice.page : catalogPageOf(session.catalog_state);
+  if (choice.type !== "product") {
+    return sendCatalogPage(params, page);
+  }
+  let product;
+  try {
+    product = await loadProduct(supabase, clinicId, choice.id);
+  } catch (err) {
+    console.error("processCatalogChoice product error:", err);
+    return handoffFromCatalog(params, "catalog_error", UNRECOGNIZED_HANDOFF_TEXT);
+  }
+  const target = {
+    supabase,
+    clinicId,
+    channelConnectionId,
+    conversationId,
+    channelConnection,
+    bot,
+    session,
+    nodeContext: catalogNodeContext(node)
+  };
+  const sendText = (text)=>sendBotText({
+      ...target,
+      text
+    });
+  if (!product) {
+    await sendText(CATALOG_UNAVAILABLE_TEXT);
+    return sendCatalogPage(params, page);
+  }
+  // Atendente assumiu, ou o cliente já escolheu outra coisa: para de enviar
+  const shouldContinue = ()=>isStillAiTurn(supabase, session.id, conversationId, claimedAt);
+  const { stopped } = await sendProductPhotos({
+    product,
+    maxPhotos: await photosLeft(supabase, conversationId),
+    sendText,
+    sendImage: (storagePath, caption)=>sendBotImage({
+        ...target,
+        storagePath,
+        caption
+      }),
+    shouldContinue
+  });
+  if (stopped || !await shouldContinue()) return;
+  const menuNode = await getCatalogMenuNode(params);
+  const actions = buildProductActions({
+    page,
+    canGoToMenu: Boolean(menuNode)
+  });
+  await saveCatalogState(supabase, session, actions.state);
+  await sendBotInteractive({
+    ...target,
+    interactive: actions.interactive,
+    fallbackText: actions.text
+  });
 }
 async function processSelectedOption(params) {
   const { supabase, clinicId, conversationId, channelConnectionId, bot, contact, channelConnection, session, currentNode, option } = params;
@@ -2502,6 +2766,69 @@ async function sendBotText(params) {
     providerMessageId
   });
 }
+/** Foto do catálogo (caminho no bucket), com legenda opcional. */ async function sendBotImage(params) {
+  const { supabase, clinicId, channelConnectionId, conversationId, channelConnection, bot, session, storagePath, caption, nodeContext } = params;
+  const senderResult = await callBotSenderWhatsApp({
+    clinicId,
+    channelConnectionId,
+    conversationId,
+    type: MESSAGE_TYPE_IMAGE,
+    storagePath,
+    text: caption
+  });
+  const sentAt = new Date().toISOString();
+  const { error: msgErr } = await supabase.from("messages").insert({
+    conversation_id: conversationId,
+    meta_message_id: senderResult.providerMessageId ?? null,
+    direction: DIRECTION_OUTBOUND,
+    type: MESSAGE_TYPE_IMAGE,
+    sender: channelConnection.meta_phone_number_id,
+    text: caption,
+    media_url: `${SUPABASE_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${storagePath}`,
+    media_mime_type: productPhotoMime(storagePath),
+    payload: {
+      provider: channelConnection.provider ?? "meta",
+      source: "bot-engine",
+      author_type: "bot",
+      author_name: bot.name,
+      bot: {
+        bot_id: bot.id,
+        bot_name: bot.name,
+        conversation_bot_session_id: session.id,
+        node_id: nodeContext.nodeId,
+        node_key: nodeContext.nodeKey,
+        node_type: nodeContext.nodeType
+      }
+    },
+    sent_at: sentAt,
+    is_automated: true
+  });
+  // A foto já chegou ao cliente: falha ao gravar não pode fazer mandar de novo
+  if (msgErr) console.error("Outbound image insert failed:", msgErr);
+  const { error: convErr } = await supabase.from("conversations").update({
+    last_message_at: sentAt,
+    last_outbound_at: sentAt,
+    updated_at: sentAt,
+    closed_at: null
+  }).eq("id", conversationId).eq("clinic_id", clinicId);
+  if (convErr) {
+    console.error("Conversation update after bot image send error:", convErr);
+  }
+  await insertBotEvent(supabase, {
+    clinicId,
+    conversationId,
+    botId: bot.id,
+    conversationBotSessionId: session.id,
+    nodeId: nodeContext.nodeId,
+    eventType: "message_sent",
+    payload: {
+      node_key: nodeContext.nodeKey,
+      node_type: nodeContext.nodeType,
+      message_type: MESSAGE_TYPE_IMAGE
+    }
+  });
+  await touchSession(supabase, session.id);
+}
 async function sendBotInteractive(params) {
   const { supabase, clinicId, channelConnectionId, conversationId, channelConnection, bot, session, interactive, fallbackText, nodeContext } = params;
   logStep("send_bot_interactive_start", {
@@ -2590,6 +2917,13 @@ async function callBotSenderWhatsApp(params) {
     conversationId: params.conversationId,
     type: "interactive",
     interactive: params.interactive,
+    text: params.text
+  } : params.type === MESSAGE_TYPE_IMAGE ? {
+    clinicId: params.clinicId,
+    channelConnectionId: params.channelConnectionId,
+    conversationId: params.conversationId,
+    type: MESSAGE_TYPE_IMAGE,
+    storagePath: params.storagePath,
     text: params.text
   } : {
     clinicId: params.clinicId,

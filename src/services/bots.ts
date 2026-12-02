@@ -119,6 +119,7 @@ export const botsService = {
         problems.push("Crie a etapa inicial do fluxo.");
       } else if (
         root.node_type !== "ai" &&
+        root.node_type !== "catalog" &&
         (optsRes.data[root.id] ?? []).length === 0
       ) {
         problems.push("A etapa inicial precisa ter ao menos uma opção.");
@@ -133,6 +134,8 @@ export const botsService = {
           }
           continue;
         }
+        // Catálogo: os produtos são os botões e o texto tem padrão
+        if (node.node_type === "catalog") continue;
         if (!node.message?.trim()) problems.push(`${where}: sem mensagem.`);
 
         for (const opt of optsRes.data[node.id] ?? []) {
@@ -396,6 +399,7 @@ export const botsService = {
         ai_handoff_department_id: n.ai_handoff_department_id ?? null,
         ai_agenda_enabled: n.ai_agenda_enabled ?? false,
         ai_funnel_enabled: n.ai_funnel_enabled ?? false,
+        ai_catalog_enabled: n.ai_catalog_enabled ?? false,
       }));
 
       if (nodePayloads.length === 0) return { data: newBot, error: null };

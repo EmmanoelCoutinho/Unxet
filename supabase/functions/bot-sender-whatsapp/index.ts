@@ -1,6 +1,10 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { timingSafeEqual } from "../_shared/security.ts";
+import { MEDIA_BUCKET } from "../_shared/media.ts";
+import { isProductPhotoPath } from "../_shared/catalog.ts";
+// O provedor baixa a foto logo após o envio
+const IMAGE_LINK_TTL_SEC = 60 * 60;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const META_WABA_TOKEN = Deno.env.get("META_WABA_TOKEN");
@@ -156,7 +160,7 @@ function buildInteractiveMetaPayload(interactive) {
 }
 // ─── Meta: send ───────────────────────────────────────────────────────────────
 async function sendMetaMessage(params) {
-  const { rid, phoneNumberId, tokenToUse, waId, messageType, text, interactive } = params;
+  const { rid, phoneNumberId, tokenToUse, waId, messageType, text, interactive, imageUrl } = params;
   const url = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
   let metaPayload;
   if (messageType === "text") {
@@ -166,6 +170,18 @@ async function sendMetaMessage(params) {
       type: "text",
       text: {
         body: text || " "
+      }
+    };
+  } else if (messageType === "image") {
+    metaPayload = {
+      messaging_product: "whatsapp",
+      to: waId,
+      type: "image",
+      image: {
+        link: imageUrl,
+        ...text ? {
+          caption: text
+        } : {}
       }
     };
   } else {
@@ -242,12 +258,19 @@ function buildEvolutionListPayload(waId, interactive) {
 }
 // ─── Evolution: send ──────────────────────────────────────────────────────────
 async function sendEvolutionMessage(params) {
-  const { rid, apiUrl, apiKey, instanceName, waId, messageType, text, interactive } = params;
+  const { rid, apiUrl, apiKey, instanceName, waId, messageType, text, interactive, imageUrl } = params;
   const baseUrl = safeStr(apiUrl).replace(/\/$/, "");
-  const endpoint = `${baseUrl}/message/sendText/${instanceName}`;
+  const endpoint = `${baseUrl}/message/${messageType === "image" ? "sendMedia" : "sendText"}/${instanceName}`;
   let payload;
   if (messageType === "text") {
     payload = buildEvolutionTextPayload(waId, text);
+  } else if (messageType === "image") {
+    payload = {
+      number: waId,
+      mediatype: "image",
+      media: imageUrl,
+      caption: text ?? ""
+    };
   } else {
     // Evolution/Baileys tem suporte nativo instável para list/button
     // (erro conhecido: "this.isZero is not a function" no sendList e
@@ -362,6 +385,8 @@ serve(async (req)=>{
     const text = safeStr(body.text).trim();
     const messageType = safeStr(body.messageType || body.type || "text").trim();
     const interactive = body.interactive;
+    // Foto do catálogo: caminho no bucket, nunca um link vindo de fora
+    const storagePath = safeStr(body.storagePath).trim();
     const metadata = body.metadata ?? {};
     console.log(JSON.stringify({
       rid,
@@ -391,12 +416,18 @@ serve(async (req)=>{
         error: "interactive é obrigatório quando o tipo for interactive"
       });
     }
+    if (messageType === "image" && !isProductPhotoPath(storagePath, clinicId)) {
+      return jsonResponse(400, {
+        error: "storagePath inválido para a empresa"
+      });
+    }
     if (![
       "text",
-      "interactive"
+      "interactive",
+      "image"
     ].includes(messageType)) {
       return jsonResponse(400, {
-        error: "messageType/type inválido. Use text ou interactive"
+        error: "messageType/type inválido. Use text, interactive ou image"
       });
     }
     // ── 1. Conversation ───────────────────────────────────────────────────────
@@ -460,6 +491,17 @@ serve(async (req)=>{
       });
     }
     const provider = safeStr(conn.provider).trim() || "meta";
+    let imageUrl = null;
+    if (messageType === "image") {
+      const { data: signed, error: signErr } = await supabaseAdmin.storage.from(MEDIA_BUCKET).createSignedUrl(storagePath, IMAGE_LINK_TTL_SEC);
+      if (signErr || !signed?.signedUrl) {
+        console.error("❌ Erro ao assinar a foto:", signErr);
+        return jsonResponse(404, {
+          error: "Foto não encontrada"
+        });
+      }
+      imageUrl = signed.signedUrl;
+    }
     console.log(JSON.stringify({
       rid,
       step: "channel_connection.loaded",
@@ -513,7 +555,8 @@ serve(async (req)=>{
           waId: resolvedWaId,
           messageType,
           text,
-          interactive
+          interactive,
+          imageUrl
         });
       } catch (err) {
         console.error("❌ Erro inesperado no sendEvolutionMessage:", err);
@@ -622,7 +665,8 @@ serve(async (req)=>{
         waId,
         messageType,
         text,
-        interactive
+        interactive,
+        imageUrl
       });
     } catch (err) {
       return jsonResponse(400, {

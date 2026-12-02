@@ -75,6 +75,18 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
+    kind: "new",
+    text: "Catálogo: cadastre seus produtos com nome, preço, descrição e até 10 fotos, e encontre qualquer um pela busca. Fica no menu, em Vendas e marketing.",
+  },
+  {
+    kind: "new",
+    text: "Bots: a nova etapa \"Catálogo\" mostra a lista de produtos ao cliente e envia as fotos, o preço e a descrição do que ele escolher.",
+  },
+  {
+    kind: "new",
+    text: "Assistente de IA: com a opção \"Pode mostrar o Catálogo\" na etapa de IA do bot, a IA procura os produtos, informa o preço e manda as fotos na conversa.",
+  },
+  {
     kind: "improved",
     text: "Assistente de IA lembra o nome do cliente: quando ele diz como se chama, nos próximos atendimentos a IA chama o cliente pelo nome sem perguntar de novo. O nome no cadastro continua sendo o que a equipe escolheu, e o nome editado pela equipe na Carteira de clientes também vale para a IA.",
   },

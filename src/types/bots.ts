@@ -12,6 +12,7 @@ export const BOT_NODE_TYPE_VALUES = [
   "handoff",
   "end",
   "ai",
+  "catalog",
 ] as const;
 export type BotNodeType = (typeof BOT_NODE_TYPE_VALUES)[number] | OpenString;
 
@@ -82,13 +83,16 @@ export type BotNodeRow = {
   message: string;
   node_type: BotNodeType;
   sort_order: number;
-  // Etapa de IA: objetivo da etapa e setor que recebe a conversa
+  // Etapa de IA: objetivo da etapa e setor que recebe a conversa (o setor
+  // também vale para a etapa Catálogo)
   ai_instructions?: string | null;
   ai_handoff_department_id?: string | null;
   // Etapa de IA: pode consultar e marcar horários na Agenda
   ai_agenda_enabled?: boolean | null;
   // Etapa de IA: pode pôr o cliente no funil de vendas
   ai_funnel_enabled?: boolean | null;
+  // Etapa de IA: pode procurar produtos no Catálogo e mandar as fotos
+  ai_catalog_enabled?: boolean | null;
   created_at?: string | null;
   updated_at?: string | null;
 };
@@ -105,6 +109,7 @@ export type CreateBotNodeInput = {
   ai_handoff_department_id?: string | null;
   ai_agenda_enabled?: boolean | null;
   ai_funnel_enabled?: boolean | null;
+  ai_catalog_enabled?: boolean | null;
 };
 
 export type UpdateBotNodeInput = Partial<
@@ -119,6 +124,7 @@ export type UpdateBotNodeInput = Partial<
     | "ai_handoff_department_id"
     | "ai_agenda_enabled"
     | "ai_funnel_enabled"
+    | "ai_catalog_enabled"
   >
 >;
 
