@@ -12,8 +12,8 @@ quando alguma parte cai.
 3. O mesmo serviço publica a página `status.unxet.com.br` e manda alerta para a
    equipe.
 
-A página precisa ficar fora da nossa estrutura: se estivesse no Supabase ou na
-Vercel, cairia junto com o sistema e o cliente não veria nada.
+A página precisa ficar fora da nossa estrutura: se estivesse no Supabase ou junto
+do front, cairia com o sistema e o cliente não veria nada.
 
 ## A função `health`
 
@@ -74,7 +74,7 @@ Feito uma vez, por quem administra a conta:
    - **Site**: `https://unxet.com.br`
 
    Use a URL da produção no Supabase (`https://karmtrldanuxqisgzlhk.supabase.co`),
-   **nunca** `app.unxet.com.br/functions/...`: a Vercel responde 200 com a
+   **nunca** `app.unxet.com.br/functions/...`: o front responde 200 com a
    página do app para qualquer caminho, e o monitor ficaria sempre verde.
    Não use "Painel" no nome: é o nome de uma tela do Unxet. Intervalo de 1 minuto se o plano permitir. Ativar
    "confirmar de mais de uma região" para evitar alarme falso.
