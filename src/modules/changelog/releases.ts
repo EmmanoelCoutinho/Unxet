@@ -86,6 +86,18 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     kind: "new",
     text: "Assistente de IA: com a opção \"Pode mostrar o Catálogo\" na etapa de IA do bot, a IA procura os produtos, informa o preço e manda as fotos na conversa.",
   },
+  {
+    kind: "improved",
+    text: "Assistente de IA lembra o nome do cliente: quando ele diz como se chama, nos próximos atendimentos a IA chama o cliente pelo nome sem perguntar de novo. O nome no cadastro continua sendo o que a equipe escolheu, e o nome editado pela equipe na Carteira de clientes também vale para a IA.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA recebe um resumo dos atendimentos anteriores do cliente, para dar continuidade sem perguntar de novo o que ele já contou.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA lembra do atendimento inteiro, até o limite de respostas por atendimento configurado, em vez de só das últimas mensagens.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
