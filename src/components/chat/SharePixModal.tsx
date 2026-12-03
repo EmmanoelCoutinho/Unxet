@@ -11,6 +11,7 @@ import {
   PIX_KEY_TYPES,
   buildPixMessage,
   formatPixKey,
+  maskPixKeyInput,
   normalizePixKey,
   pixKeyTypeLabel,
   type PixKeyType,
@@ -245,7 +246,9 @@ export const SharePixModal: React.FC<{
                       id="pix-key-type"
                       value={type}
                       onChange={(event) => {
-                        setType(event.target.value as PixKeyType);
+                        const nextType = event.target.value as PixKeyType;
+                        setType(nextType);
+                        setKeyInput((current) => maskPixKeyInput(nextType, current));
                         setTouched(false);
                       }}
                       className={inputClass}
@@ -271,7 +274,7 @@ export const SharePixModal: React.FC<{
                       <input
                         id="pix-key-value"
                         value={keyInput}
-                        onChange={(event) => setKeyInput(event.target.value)}
+                        onChange={(event) => setKeyInput(maskPixKeyInput(type, event.target.value))}
                         onBlur={() => keyInput.trim() && setTouched(true)}
                         placeholder={KEY_PLACEHOLDER[type]}
                         inputMode={type === "cpf" || type === "cnpj" || type === "phone" ? "numeric" : type === "email" ? "email" : "text"}
