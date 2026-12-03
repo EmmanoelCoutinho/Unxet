@@ -115,14 +115,10 @@ export const botsService = {
       const problems: string[] = [];
       const root = nodes.find((n) => n.node_key === BOT_ROOT_NODE_KEY) ?? null;
 
+      // Etapa inicial sem botões é válida: o bot só envia a boas-vindas e
+      // encerra (o bot-engine finaliza a sessão com "node_without_options")
       if (!root) {
         problems.push("Crie a etapa inicial do fluxo.");
-      } else if (
-        root.node_type !== "ai" &&
-        root.node_type !== "catalog" &&
-        (optsRes.data[root.id] ?? []).length === 0
-      ) {
-        problems.push("A etapa inicial precisa ter ao menos uma opção.");
       }
 
       for (const node of nodes) {
