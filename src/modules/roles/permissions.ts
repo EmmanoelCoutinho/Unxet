@@ -10,6 +10,7 @@ export type Permission =
   | "file_library.manage"
   | "contacts.block"
   | "messages.delete"
+  | "pix.manage"
   | "contacts.view"
   | "leads.all"
   | "campaigns.all"
@@ -72,6 +73,13 @@ export const PERMISSIONS: PermissionInfo[] = [
     label: "Apagar mensagens",
     description:
       "Apaga mensagens enviadas nas conversas que atende. No WhatsApp por QR Code some também para o cliente.",
+  },
+  {
+    key: "pix.manage",
+    group: "Atendimento",
+    label: "Gerenciar chaves Pix",
+    description:
+      "Cadastra e apaga as chaves Pix da empresa. Sem isso, só envia as chaves já cadastradas nas conversas.",
   },
   {
     key: "contacts.view",
