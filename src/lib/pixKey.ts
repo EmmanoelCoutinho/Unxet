@@ -118,6 +118,45 @@ export function formatPixKey(type: PixKeyType, key: string): string {
 }
 
 /**
+ * Máscara do campo enquanto a pessoa digita: CPF 000.000.000-00, CNPJ
+ * 00.000.000/0000-00 e telefone (00) 00000-0000 (o +55 fica fora do campo).
+ * Corta o que passar do tamanho. E-mail e chave aleatória ficam como estão.
+ */
+export function maskPixKeyInput(type: PixKeyType, raw: string): string {
+  if (type === "email" || type === "evp") return raw;
+  let d = digits(raw);
+
+  if (type === "cpf") {
+    d = d.slice(0, 11);
+    if (d.length > 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+    if (d.length > 6) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+    if (d.length > 3) return `${d.slice(0, 3)}.${d.slice(3)}`;
+    return d;
+  }
+
+  if (type === "cnpj") {
+    d = d.slice(0, 14);
+    if (d.length > 12) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
+    if (d.length > 8) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`;
+    if (d.length > 5) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`;
+    if (d.length > 2) return `${d.slice(0, 2)}.${d.slice(2)}`;
+    return d;
+  }
+
+  // Telefone: colado com o 55 na frente, o 55 sai (o campo já mostra +55)
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
+  d = d.slice(0, 11);
+  if (d.length === 0) return "";
+  if (d.length <= 2) return `(${d}`;
+  const local = d.slice(2);
+  // Celular (9 dígitos) 00000-0000; fixo (8 dígitos) 0000-0000
+  const split = local.length > 8 ? 5 : 4;
+  return local.length > split
+    ? `(${d.slice(0, 2)}) ${local.slice(0, split)}-${local.slice(split)}`
+    : `(${d.slice(0, 2)}) ${local}`;
+}
+
+/**
  * Mensagem enviada ao cliente. A chave vai sem máscara para o "Copiar chave
  * Pix" entregar exatamente o que se cola no banco.
  */
