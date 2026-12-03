@@ -78,6 +78,24 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-03",
+    changes: [
+      {
+        kind: "new",
+        text: "Pix no anexo da conversa: cadastre as chaves Pix da empresa uma vez e envie para o cliente com dois cliques. Ele recebe a chave e o nome de quem recebe, com o botão Copiar chave Pix.",
+      },
+      {
+        kind: "new",
+        text: "Cargos: nova permissão \"Gerenciar chaves Pix\". Só quem tem essa permissão (e o administrador) cadastra e apaga as chaves Pix da empresa; os outros só enviam.",
+        adminOnly: true,
+      },
+      {
+        kind: "fixed",
+        text: "Bots: dá para ativar um bot que só manda a mensagem de boas-vindas, sem botões na etapa inicial.",
+      },
+    ],
+  },
+  {
     date: "2026-12-01",
     changes: [
       {
