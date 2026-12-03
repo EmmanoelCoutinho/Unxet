@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPixMessage, formatPixKey, normalizePixKey } from "./pixKey";
+import { buildPixMessage, formatPixKey, maskPixKeyInput, normalizePixKey } from "./pixKey";
 import { pixFromText } from "./messageQuickActions";
 
 describe("normalizePixKey", () => {
@@ -44,6 +44,41 @@ describe("formatPixKey", () => {
     expect(formatPixKey("phone", "+5511912345678")).toBe("+55 (11) 91234-5678");
     expect(formatPixKey("phone", "+551132345678")).toBe("+55 (11) 3234-5678");
     expect(formatPixKey("email", "loja@exemplo.com")).toBe("loja@exemplo.com");
+  });
+});
+
+describe("maskPixKeyInput", () => {
+  it("CPF vai ganhando a máscara enquanto digita e para em 11 dígitos", () => {
+    expect(maskPixKeyInput("cpf", "529")).toBe("529");
+    expect(maskPixKeyInput("cpf", "5299")).toBe("529.9");
+    expect(maskPixKeyInput("cpf", "5299822")).toBe("529.982.2");
+    expect(maskPixKeyInput("cpf", "5299822472")).toBe("529.982.247-2");
+    expect(maskPixKeyInput("cpf", "529982247255555")).toBe("529.982.247-25");
+  });
+
+  it("CNPJ vai ganhando a máscara e para em 14 dígitos", () => {
+    expect(maskPixKeyInput("cnpj", "112")).toBe("11.2");
+    expect(maskPixKeyInput("cnpj", "112223330")).toBe("11.222.333/0");
+    expect(maskPixKeyInput("cnpj", "11222333000181999")).toBe("11.222.333/0001-81");
+  });
+
+  it("telefone celular, fixo e colado com +55", () => {
+    expect(maskPixKeyInput("phone", "9")).toBe("(9");
+    expect(maskPixKeyInput("phone", "919")).toBe("(91) 9");
+    expect(maskPixKeyInput("phone", "9132345678")).toBe("(91) 3234-5678");
+    expect(maskPixKeyInput("phone", "91987654321")).toBe("(91) 98765-4321");
+    expect(maskPixKeyInput("phone", "+55 91 98765-4321")).toBe("(91) 98765-4321");
+    expect(maskPixKeyInput("phone", "")).toBe("");
+  });
+
+  it("e-mail e chave aleatória não mudam", () => {
+    expect(maskPixKeyInput("email", "Loja@Exemplo.com")).toBe("Loja@Exemplo.com");
+    expect(maskPixKeyInput("evp", "123e4567-e89b")).toBe("123e4567-e89b");
+  });
+
+  it("o valor mascarado continua válido", () => {
+    expect(normalizePixKey("phone", maskPixKeyInput("phone", "91987654321")).ok).toBe(true);
+    expect(normalizePixKey("cpf", maskPixKeyInput("cpf", "52998224725")).ok).toBe(true);
   });
 });
 
