@@ -1780,8 +1780,19 @@ async function executeNode(params) {
       }
     });
   }
+  // Etapa "Passar para o atendente" (etapa sem botões no editor): depois da
+  // mensagem a conversa vai para a equipe, no setor escolhido na etapa
+  // (ai_handoff_department_id) ou no atual. Com rodízio no setor, o serve()
+  // chama distribute_conversation no fim e ela vai para o atendente da vez.
   if (node.node_type === "handoff") {
-    await handoffConversation(supabase, conversationId, null);
+    const departmentId = node.ai_handoff_department_id ?? null;
+    await handoffConversation(supabase, conversationId, departmentId);
+    await insertConversationEvent(supabase, conversationId, "bot_handoff_to_human", {
+      bot_id: bot.id,
+      conversation_bot_session_id: session.id,
+      reason: "stage_handoff",
+      to_department_name: await getDepartmentName(supabase, clinicId, departmentId)
+    });
     await insertBotEvent(supabase, {
       clinicId,
       conversationId,
@@ -1789,7 +1800,10 @@ async function executeNode(params) {
       conversationBotSessionId: session.id,
       nodeId: node.id,
       eventType: "human_handoff",
-      payload: {}
+      payload: {
+        reason: "stage_handoff",
+        target_department_id: departmentId
+      }
     });
     await finishSession({
       supabase,
@@ -1797,7 +1811,10 @@ async function executeNode(params) {
       status: SESSION_STATUS_COMPLETED,
       endedReason: "handoff"
     });
-    return;
+    // Quem abriu esta etapa por um botão não continua o fluxo depois
+    return {
+      sessionFinished: true
+    };
   }
   if (node.node_type === "end") {
     await finishSession({

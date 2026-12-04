@@ -78,6 +78,15 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-04",
+    changes: [
+      {
+        kind: "new",
+        text: "Bots: na etapa sem botões (como um bot só com a mensagem de boas-vindas), escolha o que acontece depois da mensagem: \"Passar para o atendente\", que leva a conversa na hora para Pendentes (ou direto para o atendente da vez, se o setor usa rodízio), ou \"Encerrar o bot\". Dá para escolher o setor que recebe.",
+      },
+    ],
+  },
+  {
     date: "2026-12-03",
     changes: [
       {
