@@ -105,7 +105,9 @@ export const FlowMap = ({
                     </span>
                   ) : (
                     <span className="whitespace-nowrap text-xs text-slate-500">
-                      {countLabel(n)}
+                      {n === 0 && stage.afterMessage === "handoff"
+                        ? "→ atendente"
+                        : countLabel(n)}
                     </span>
                   )}
                 </span>

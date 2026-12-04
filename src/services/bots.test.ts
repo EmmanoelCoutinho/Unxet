@@ -26,9 +26,11 @@ describe("validateBotFlow", () => {
   });
 
   it("menu sem botões nem mensagem continua recusado", async () => {
-    expect(await validate([node({ message: "" })])).toEqual([
-      "A etapa inicial precisa ter ao menos uma opção.",
-      'Etapa "Início": sem mensagem.',
-    ]);
+    expect(await validate([node({ message: "" })])).toEqual(['Etapa "Início": sem mensagem.']);
+  });
+
+  // Hotfix #262: o bot só manda as boas-vindas e encerra
+  it("menu inicial só com a mensagem de boas-vindas, sem botões, é aceito", async () => {
+    expect(await validate([node({ message: "Olá! Seja bem-vindo." })])).toEqual([]);
   });
 });

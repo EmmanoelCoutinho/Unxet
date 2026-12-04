@@ -14,6 +14,7 @@ import {
   Trash2Icon,
   MapPinIcon,
   StickerIcon,
+  BanknoteIcon,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { Button } from "../ui/Button";
@@ -32,6 +33,7 @@ import { storageContentType, storageFile } from "../../services/fileLibrary";
 import type { SharedContact } from "../../lib/sharedContact";
 import { ShareContactModal } from "./ShareContactModal";
 import { ShareLocationModal } from "./ShareLocationModal";
+import { SharePixModal } from "./SharePixModal";
 import { StickerPicker } from "./StickerPicker";
 import type { SharedLocation } from "../../lib/sharedLocation";
 import { AttachmentTray, type PendingAttachment } from "./AttachmentTray";
@@ -163,6 +165,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [showQuickMessages, setShowQuickMessages] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
+  const [showPixModal, setShowPixModal] = useState(false);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
   const [showFileLibrary, setShowFileLibrary] = useState(false);
   const [showProducts, setShowProducts] = useState(false);
@@ -1495,6 +1498,24 @@ export const MessageInput: React.FC<MessageInputProps> = ({
                     <span className="text-xs text-gray-500">Enviar</span>
                   </button>
                 )}
+
+                {/* Pix sai como texto: funciona em todos os canais */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (disabled) return;
+                    setShowAttachments(false);
+                    setShowPixModal(true);
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-3 text-sm hover:bg-gray-100 transition-colors sm:py-2"
+                >
+                  <span className="flex items-center gap-2 text-gray-800">
+                    <BanknoteIcon className="w-4 h-4" />
+                    Pix
+                  </span>
+                  <span className="text-xs text-gray-500">Enviar</span>
+                </button>
               </div>
             )}
           </button>
@@ -1690,6 +1711,15 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           }}
         />
       )}
+
+      <SharePixModal
+        open={showPixModal && !disabled}
+        onClose={() => setShowPixModal(false)}
+        onConfirm={(text) => {
+          setShowPixModal(false);
+          onSend({ type: "text", text });
+        }}
+      />
     </div>
   );
 };
