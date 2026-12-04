@@ -33,7 +33,15 @@ export type FlowStage = {
   aiFunnel: boolean;
   // Etapa de IA: procura produtos no Catálogo e manda as fotos
   aiCatalog: boolean;
+  // Etapa com botões que ficou sem nenhum: o que acontece depois da mensagem.
+  // "end": o bot encerra. "handoff": passa a conversa para a equipe
+  // (node_type "handoff"), respeitando o rodízio do setor.
+  afterMessage: StageAfterMessage;
+  // Setor que recebe no "handoff" (vazio: fica no setor atual da conversa)
+  handoffDepartmentId: string;
 };
+
+export type StageAfterMessage = "end" | "handoff";
 
 export type FlowOption = {
   id: string;
@@ -108,6 +116,9 @@ export const fromRows = (
     aiAgenda: Boolean(n.ai_agenda_enabled),
     aiFunnel: Boolean(n.ai_funnel_enabled),
     aiCatalog: Boolean(n.ai_catalog_enabled),
+    afterMessage: n.node_type === "handoff" ? "handoff" : "end",
+    handoffDepartmentId:
+      n.node_type === "handoff" ? (n.ai_handoff_department_id ?? "") : "",
   }));
 
   const options: FlowOption[] = [];
@@ -159,14 +170,25 @@ export const isStageIncomplete = (state: FlowState, stage: FlowStage) =>
     : !stage.message.trim() ||
       optionsOf(state, stage.id).some((o) => getOptionWarning(o) !== null);
 
-// Colunas gravadas para uma etapa
-export const toStageColumns = (s: FlowStage) => ({
+// A etapa passa para a equipe depois da mensagem? Só vale sem botões: com
+// botões, quem decide é o botão tocado.
+export const isHandoffStage = (s: FlowStage, hasOptions: boolean) =>
+  s.kind === "menu" && !hasOptions && s.afterMessage === "handoff";
+
+// Colunas gravadas para uma etapa. A etapa que passa para a equipe é gravada
+// como node_type "handoff" e o setor vai em ai_handoff_department_id, a mesma
+// coluna que o bot-engine já usa para a IA passar para uma pessoa.
+export const toStageColumns = (s: FlowStage, hasOptions = false) => ({
   title: s.name.trim() || "Etapa sem nome",
   message: s.message.trim(),
-  node_type: s.kind,
+  node_type: isHandoffStage(s, hasOptions) ? "handoff" : s.kind,
   ai_instructions: s.kind === "ai" ? s.aiInstructions.trim() || null : null,
   ai_handoff_department_id:
-    s.kind !== "menu" ? s.aiDepartmentId || null : null,
+    s.kind !== "menu"
+      ? s.aiDepartmentId || null
+      : isHandoffStage(s, hasOptions)
+        ? s.handoffDepartmentId || null
+        : null,
   ai_agenda_enabled: s.kind === "ai" ? s.aiAgenda : false,
   ai_funnel_enabled: s.kind === "ai" ? s.aiFunnel : false,
   ai_catalog_enabled: s.kind === "ai" ? s.aiCatalog : false,
@@ -227,7 +249,18 @@ export const nextNodeKey = (stages: Array<Pick<FlowStage, "nodeKey">>) => {
 };
 
 const stageSignature = (s: FlowStage) =>
-  JSON.stringify([s.name, s.message, s.kind, s.aiInstructions, s.aiDepartmentId, s.aiAgenda, s.aiFunnel, s.aiCatalog]);
+  JSON.stringify([
+    s.name,
+    s.message,
+    s.kind,
+    s.aiInstructions,
+    s.aiDepartmentId,
+    s.aiAgenda,
+    s.aiFunnel,
+    s.aiCatalog,
+    s.afterMessage,
+    s.handoffDepartmentId,
+  ]);
 const optionSignature = (o: FlowOption, index: number) =>
   JSON.stringify([
     o.stageId,

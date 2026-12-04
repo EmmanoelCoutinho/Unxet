@@ -239,9 +239,19 @@ export const PhonePreview = ({
                       </button>
                     ))}
                     {opts.length === 0 ? (
-                      <div className="py-0.5 text-center text-[11px] text-[#54656F]">
-                        Sem botões: o bot encerra aqui
-                      </div>
+                      stage.afterMessage === "handoff" ? (
+                        <div className="self-center rounded-lg bg-[#E7F3FF] px-2.5 py-1 text-center text-[11px] font-medium text-[#0A5BB5]">
+                          Passa para o atendente
+                          {(() => {
+                            const dept = departments.find((d) => d.id === stage.handoffDepartmentId);
+                            return dept ? ` · ${dept.name}` : "";
+                          })()}
+                        </div>
+                      ) : (
+                        <div className="py-0.5 text-center text-[11px] text-[#54656F]">
+                          Sem botões: o bot encerra aqui
+                        </div>
+                      )
                     ) : null}
                   </div>
                 );
