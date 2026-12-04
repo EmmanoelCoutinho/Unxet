@@ -84,11 +84,6 @@ const RELEASE_ENTRIES: ReleaseEntry[] = [
         kind: "new",
         text: "Bots: na etapa sem botões (como um bot só com a mensagem de boas-vindas), escolha o que acontece depois da mensagem: \"Passar para o atendente\", que leva a conversa na hora para Pendentes (ou direto para o atendente da vez, se o setor usa rodízio), ou \"Encerrar o bot\". Dá para escolher o setor que recebe.",
       },
-      {
-        kind: "new",
-        text: "Automações do chat: nova opção \"Finalizar atendimentos em um horário\". Todo dia, no horário escolhido (ex.: 19:00, horário de Brasília), as conversas em atendimento e na fila de espera são finalizadas. Se o cliente escrever depois, a conversa reabre normalmente.",
-        adminOnly: true,
-      },
     ],
   },
   {
