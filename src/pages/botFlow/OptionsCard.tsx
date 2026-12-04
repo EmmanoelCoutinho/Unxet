@@ -21,7 +21,102 @@ import {
   type FlowAction,
   type FlowOption,
   type FlowStage,
+  type StageAfterMessage,
 } from "./flowModel";
+
+const AFTER_MESSAGE_CHOICES: Array<{
+  value: StageAfterMessage;
+  title: string;
+  help: string;
+  Icon: typeof ArrowRightIcon;
+}> = [
+  {
+    value: "handoff",
+    title: "Passar para o atendente",
+    help: "A conversa vai para Pendentes. Se o setor usa rodízio, vai direto para o atendente da vez.",
+    Icon: UserIcon,
+  },
+  {
+    value: "end",
+    title: "Encerrar o bot",
+    help: "O bot para aqui. A conversa só aparece para a equipe se o cliente escrever de novo.",
+    Icon: FlagIcon,
+  },
+];
+
+// Etapa sem botões: depois da mensagem, passa para a equipe ou encerra
+const AfterMessageChoice = ({
+  value,
+  departmentId,
+  departments,
+  disabled,
+  onChange,
+}: {
+  value: StageAfterMessage;
+  departmentId: string;
+  departments: DepartmentRow[];
+  disabled: boolean;
+  onChange: (patch: { afterMessage?: StageAfterMessage; handoffDepartmentId?: string }) => void;
+}) => (
+  <div className="flex flex-col gap-2 border-t border-slate-100 pt-3">
+    <div>
+      <div className="text-[13px] font-semibold text-slate-700">Sem botões, depois da mensagem</div>
+      <div className="mt-0.5 text-xs text-slate-500">
+        Use quando o cliente só precisa receber esta mensagem, como as boas-vindas.
+      </div>
+    </div>
+    <div role="radiogroup" aria-label="Depois da mensagem" className="grid gap-2 sm:grid-cols-2">
+      {AFTER_MESSAGE_CHOICES.map(({ value: choice, title, help, Icon }) => {
+        const active = value === choice;
+        return (
+          <button
+            key={choice}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={disabled}
+            onClick={() => onChange({ afterMessage: choice })}
+            className={[
+              "flex items-start gap-2.5 rounded-xl border p-3 text-left transition-colors disabled:opacity-50",
+              active
+                ? "border-blue-500 bg-blue-50 ring-[3px] ring-blue-500/15"
+                : "border-slate-200 bg-white hover:bg-slate-50",
+            ].join(" ")}
+          >
+            <Icon className={`mt-0.5 h-4 w-4 flex-none ${active ? "text-blue-600" : "text-slate-400"}`} />
+            <span>
+              <span className={`block text-sm font-semibold ${active ? "text-blue-700" : "text-slate-800"}`}>
+                {title}
+              </span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{help}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+    {value === "handoff" && departments.length > 0 ? (
+      <div>
+        <label htmlFor="stage-handoff-department" className={fieldLabel}>
+          Setor que recebe
+        </label>
+        <select
+          id="stage-handoff-department"
+          value={departmentId}
+          disabled={disabled}
+          onChange={(e) => onChange({ handoffDepartmentId: e.target.value })}
+          className={inputClass + " h-10"}
+        >
+          <option value="">Setor atual da conversa</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    ) : null}
+  </div>
+);
 
 const ACTION_ICONS: Record<Exclude<FlowAction, "">, typeof ArrowRightIcon> = {
   stage: ArrowRightIcon,
@@ -431,7 +526,17 @@ export const OptionsCard = ({
   onCreateStage,
   onOpenStage,
   onOpenTag,
+  afterMessage,
+  handoffDepartmentId,
+  onChangeAfterMessage,
 }: {
+  // Sem botões: o que acontece depois da mensagem
+  afterMessage: StageAfterMessage;
+  handoffDepartmentId: string;
+  onChangeAfterMessage: (patch: {
+    afterMessage?: StageAfterMessage;
+    handoffDepartmentId?: string;
+  }) => void;
   options: FlowOption[];
   openOptionId: string | null;
   tagOpenIds: Set<string>;
@@ -509,9 +614,13 @@ export const OptionsCard = ({
       </div>
 
       {options.length === 0 ? (
-        <div className="text-xs text-slate-500">
-          Sem botões, o bot envia a mensagem e passa a conversa para a equipe (Pendentes).
-        </div>
+        <AfterMessageChoice
+          value={afterMessage}
+          departmentId={handoffDepartmentId}
+          departments={lookups.departments}
+          disabled={disabled}
+          onChange={onChangeAfterMessage}
+        />
       ) : null}
     </div>
   );

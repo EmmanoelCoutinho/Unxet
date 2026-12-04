@@ -81,8 +81,8 @@ const RELEASE_ENTRIES: ReleaseEntry[] = [
     date: "2026-12-04",
     changes: [
       {
-        kind: "fixed",
-        text: "Bots: quando a etapa não tem botões (como um bot só com a mensagem de boas-vindas), a conversa vai na hora para Pendentes, sem esperar o cliente escrever de novo.",
+        kind: "new",
+        text: "Bots: na etapa sem botões (como um bot só com a mensagem de boas-vindas), escolha o que acontece depois da mensagem: \"Passar para o atendente\", que leva a conversa na hora para Pendentes (ou direto para o atendente da vez, se o setor usa rodízio), ou \"Encerrar o bot\". Dá para escolher o setor que recebe.",
       },
     ],
   },

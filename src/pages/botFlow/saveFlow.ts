@@ -22,10 +22,14 @@ export const saveFlow = async (params: {
   const fail = (error: Error) => ({ stageIds, error });
 
   // 1. Etapas novas primeiro: os botões podem apontar para elas
+  // Sem botões a etapa pode passar para a equipe (node_type "handoff")
+  const hasOptions = (stageId: string) =>
+    current.options.some((o) => o.stageId === stageId);
+
   for (const [index, s] of current.stages.entries()) {
     if (!s.isNew) continue;
     const res = await botsService.createNode({
-      ...toStageColumns(s),
+      ...toStageColumns(s, hasOptions(s.id)),
       bot_id: botId,
       clinic_id: clinicId,
       node_key: s.nodeKey,
@@ -39,8 +43,14 @@ export const saveFlow = async (params: {
   // 2. Etapas alteradas
   const savedStages = new Map(saved.stages.map((s) => [s.id, s]));
   for (const s of current.stages) {
-    if (s.isNew || !isStageChanged(savedStages.get(s.id), s)) continue;
-    const res = await botsService.updateNode(s.id, toStageColumns(s));
+    // Ganhar ou perder todos os botões muda o node_type quando a etapa está
+    // marcada para passar para a equipe: grava de novo nesse caso também
+    const before = savedStages.get(s.id);
+    const handoffChanged =
+      s.afterMessage === "handoff" &&
+      hasOptions(s.id) !== saved.options.some((o) => o.stageId === s.id);
+    if (s.isNew || (!isStageChanged(before, s) && !handoffChanged)) continue;
+    const res = await botsService.updateNode(s.id, toStageColumns(s, hasOptions(s.id)));
     if (res.error) return fail(res.error);
   }
 
