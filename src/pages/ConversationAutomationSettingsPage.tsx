@@ -17,6 +17,8 @@ type ConversationAutomationSettingsRow = {
   return_to_pending_after_minutes: number | null;
   auto_close_enabled: boolean;
   auto_close_after_minutes: number | null;
+  scheduled_close_enabled?: boolean;
+  scheduled_close_time?: string | null; // "19:00:00"
   reopen_on_inbound_enabled: boolean;
   sla_first_response_enabled: boolean;
   sla_first_response_after_minutes: number | null;
@@ -33,6 +35,8 @@ type AutomationFormValues = {
   returnToPendingAfterMinutes: string;
   autoCloseEnabled: boolean;
   autoCloseAfterMinutes: string;
+  scheduledCloseEnabled: boolean;
+  scheduledCloseTime: string; // "19:00"
   reopenOnInboundEnabled: boolean;
   slaFirstResponseEnabled: boolean;
   slaFirstResponseAfterMinutes: string;
@@ -45,6 +49,7 @@ type AutomationFormValues = {
 type AutomationFormErrors = {
   returnToPendingAfterMinutes?: string;
   autoCloseAfterMinutes?: string;
+  scheduledCloseTime?: string;
   slaFirstResponseAfterMinutes?: string;
   surveyMessage?: string;
 };
@@ -78,6 +83,8 @@ const DEFAULT_SETTINGS: AutomationFormValues = {
   returnToPendingAfterMinutes: "60",
   autoCloseEnabled: false,
   autoCloseAfterMinutes: "1440",
+  scheduledCloseEnabled: false,
+  scheduledCloseTime: "19:00",
   reopenOnInboundEnabled: true,
   slaFirstResponseEnabled: false,
   slaFirstResponseAfterMinutes: "5",
@@ -123,6 +130,14 @@ const AUTO_CLOSE_OPTIONS: MinutesOption[] = [
   { value: 10080, label: "7 dias" },
 ];
 
+// "19:00" ou "19:00:00" → "19:00"; null se não for um horário válido
+const parseTimeOfDay = (value: string | null | undefined) => {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(
+    (value ?? "").trim(),
+  );
+  return match ? `${match[1]}:${match[2]}` : null;
+};
+
 const parsePositiveInteger = (value: string) => {
   if (!value.trim()) return null;
   if (!/^\d+$/.test(value.trim())) return null;
@@ -146,6 +161,10 @@ const mapRowToForm = (
     autoCloseAfterMinutes:
       row.auto_close_after_minutes?.toString() ??
       DEFAULT_SETTINGS.autoCloseAfterMinutes,
+    scheduledCloseEnabled: row.scheduled_close_enabled ?? false,
+    scheduledCloseTime:
+      parseTimeOfDay(row.scheduled_close_time) ??
+      DEFAULT_SETTINGS.scheduledCloseTime,
     reopenOnInboundEnabled: row.reopen_on_inbound_enabled,
     slaFirstResponseEnabled: row.sla_first_response_enabled,
     slaFirstResponseAfterMinutes:
@@ -355,6 +374,10 @@ export const ConversationAutomationSettingsPage: React.FC = () => {
       }
     }
 
+    if (values.scheduledCloseEnabled && !parseTimeOfDay(values.scheduledCloseTime)) {
+      nextErrors.scheduledCloseTime = "Informe um horário válido (ex.: 19:00).";
+    }
+
     if (values.slaFirstResponseEnabled) {
       const minutes = parsePositiveInteger(values.slaFirstResponseAfterMinutes);
       if (!minutes) {
@@ -437,6 +460,8 @@ export const ConversationAutomationSettingsPage: React.FC = () => {
         auto_close_after_minutes: parsePositiveInteger(
           values.autoCloseAfterMinutes,
         ),
+        scheduled_close_enabled: values.scheduledCloseEnabled,
+        scheduled_close_time: parseTimeOfDay(values.scheduledCloseTime),
         reopen_on_inbound_enabled: values.reopenOnInboundEnabled,
         sla_first_response_enabled: values.slaFirstResponseEnabled,
         sla_first_response_after_minutes: parsePositiveInteger(
@@ -633,6 +658,54 @@ export const ConversationAutomationSettingsPage: React.FC = () => {
             }
             minutesError={formErrors.autoCloseAfterMinutes}
           />
+
+          <Card className="p-4 sm:p-6">
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="max-w-3xl">
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    Finalizar atendimentos em um horário
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Todo dia, no horário escolhido, todas as conversas em
+                    atendimento ou na fila de espera são finalizadas. Útil para
+                    começar o dia seguinte sem conversas antigas abertas.
+                  </p>
+                </div>
+                <SettingsToggle
+                  checked={formValues.scheduledCloseEnabled}
+                  onChange={(value) =>
+                    handleToggleChange({ scheduledCloseEnabled: value })
+                  }
+                  label="Finalizar atendimentos em um horário"
+                />
+              </div>
+
+              <div className="max-w-xs">
+                <Input
+                  type="time"
+                  label="Finalizar todos os dias às"
+                  value={formValues.scheduledCloseTime}
+                  onChange={(event) =>
+                    setFormValues((prev) => ({
+                      ...prev,
+                      scheduledCloseTime: event.target.value,
+                    }))
+                  }
+                  disabled={!formValues.scheduledCloseEnabled}
+                  error={formErrors.scheduledCloseTime}
+                />
+              </div>
+
+              <p className="text-xs text-slate-500">
+                Horário de Brasília. O fechamento acontece uma vez por dia; se o
+                cliente mandar mensagem depois, a conversa reabre normalmente e
+                só é finalizada no dia seguinte. Não envia a pesquisa de
+                satisfação. Ao mudar o horário, clique em "Salvar
+                configurações".
+              </p>
+            </div>
+          </Card>
 
           <AutomationCard
             title="Nome do atendente nas mensagens"
