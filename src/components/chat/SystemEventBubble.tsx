@@ -86,6 +86,11 @@ const getEventText = (event: ConversationEvent) => {
       if (reason === "window_expired") {
         return "Sistema fechou a conversa automaticamente por expiração da janela";
       }
+      if (reason === "scheduled_daily_close") {
+        return meta.scheduled_time
+          ? `Sistema finalizou a conversa no horário de encerramento do dia (${meta.scheduled_time})`
+          : "Sistema finalizou a conversa no horário de encerramento do dia";
+      }
       return "Sistema fechou a conversa automaticamente";
     }
 
