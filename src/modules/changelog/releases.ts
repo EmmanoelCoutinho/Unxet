@@ -78,6 +78,15 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-04",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Bots: quando a etapa não tem botões (como um bot só com a mensagem de boas-vindas), a conversa vai na hora para Pendentes, sem esperar o cliente escrever de novo.",
+      },
+    ],
+  },
+  {
     date: "2026-12-03",
     changes: [
       {

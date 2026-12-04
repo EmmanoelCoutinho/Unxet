@@ -226,7 +226,7 @@ export const PhonePreview = ({
                     ))}
                     {opts.length === 0 ? (
                       <div className="py-0.5 text-center text-[11px] text-[#54656F]">
-                        Sem botões: o bot encerra aqui
+                        Sem botões: a conversa vai para a equipe
                       </div>
                     ) : null}
                   </div>

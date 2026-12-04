@@ -1757,6 +1757,11 @@ async function executeNode(params) {
           cause: "node_without_options"
         }
       });
+      // Sem botões o bot não tem mais o que fazer (ex.: bot só com as
+      // boas-vindas): a conversa entra em Pendentes para a equipe atender,
+      // sem esperar o cliente escrever de novo. Quem quer encerrar sem passar
+      // para a equipe usa a etapa Fim ou o botão Encerrar fluxo.
+      await revealConversation(supabase, conversationId);
       return {
         sessionFinished: true
       };

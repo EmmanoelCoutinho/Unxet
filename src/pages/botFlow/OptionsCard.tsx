@@ -510,7 +510,7 @@ export const OptionsCard = ({
 
       {options.length === 0 ? (
         <div className="text-xs text-slate-500">
-          Sem botões, o bot só envia a mensagem e encerra.
+          Sem botões, o bot envia a mensagem e passa a conversa para a equipe (Pendentes).
         </div>
       ) : null}
     </div>
