@@ -10,7 +10,8 @@ import { catalogErrorMessage, productPhotoUrl } from "../modules/catalog/api/cat
 import { ProductModal } from "../modules/catalog/components/ProductModal";
 import { useCatalogActions, useProducts } from "../modules/catalog/hooks/useCatalog";
 import type { Product, ProductStatusFilter } from "../modules/catalog/types";
-import { formatPrice } from "../modules/catalog/utils/catalog";
+import { priceLabel } from "../modules/catalog/utils/catalog";
+import { attributeSummary, segmentInfo } from "../../supabase/functions/_shared/catalogSegments.ts";
 
 const noPhoto = (
   <div className="flex h-full w-full items-center justify-center text-slate-300">
@@ -20,10 +21,11 @@ const noPhoto = (
 
 const ProductCard: React.FC<{
   product: Product;
+  segment: unknown;
   canManage: boolean;
   onEdit: () => void;
   onDelete: () => void;
-}> = ({ product, canManage, onEdit, onDelete }) => (
+}> = ({ product, segment, canManage, onEdit, onDelete }) => (
   <article className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
     <div className="relative aspect-square bg-slate-100">
       {product.photos[0] ? (
@@ -50,7 +52,10 @@ const ProductCard: React.FC<{
     </div>
     <div className="flex flex-1 flex-col gap-1 p-3">
       <h2 className="line-clamp-2 break-words text-sm font-semibold text-slate-900">{product.name}</h2>
-      <p className="text-sm font-medium text-blue-700">{formatPrice(product.price)}</p>
+      <p className="text-sm font-medium text-blue-700">{priceLabel(product, segment)}</p>
+      {attributeSummary(segment, product.attributes) && (
+        <p className="line-clamp-2 text-xs font-medium text-slate-600">{attributeSummary(segment, product.attributes)}</p>
+      )}
       {product.description && (
         <p className="line-clamp-2 break-words text-xs text-slate-500">{product.description}</p>
       )}
@@ -81,7 +86,10 @@ const ProductCard: React.FC<{
 );
 
 const CatalogPage: React.FC = () => {
-  const { clinicId, can } = useClinic();
+  const { clinicId, can, clinic } = useClinic();
+  const segment = clinic?.segment;
+  const info = segmentInfo(segment);
+  const noun = info.plural.toLowerCase();
   const confirm = useConfirm();
   const canManage = can("catalog.manage");
 
@@ -105,7 +113,7 @@ const CatalogPage: React.FC = () => {
 
   const handleDelete = async (product: Product) => {
     const ok = await confirm({
-      title: "Excluir produto?",
+      title: `Excluir ${info.singular}?`,
       description: `"${product.name}" sai do catálogo. As fotos já enviadas continuam nas conversas. Para só parar de mostrar, edite e desligue "Ativo no catálogo".`,
       confirmLabel: "Excluir",
       tone: "danger",
@@ -113,7 +121,7 @@ const CatalogPage: React.FC = () => {
     if (!ok) return;
     try {
       await remove(product.id);
-      toast.success("Produto excluído.");
+      toast.success("Excluído do catálogo.");
     } catch (err) {
       toast.error(catalogErrorMessage(err, "Não foi possível excluir o produto."));
     }
@@ -123,7 +131,7 @@ const CatalogPage: React.FC = () => {
     <Button type="button" onClick={() => setEditing({ product: null })} className="rounded-full">
       <span className="flex items-center gap-2">
         <PlusIcon className="h-4 w-4" />
-        Novo produto
+        Novo {info.singular}
       </span>
     </Button>
   );
@@ -153,12 +161,12 @@ const CatalogPage: React.FC = () => {
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <PackageIcon className="mx-auto h-9 w-9 text-slate-300" aria-hidden />
           <p className="mt-3 text-sm font-semibold text-slate-800">
-            {filtering ? "Nenhum produto encontrado" : "Seu catálogo está vazio"}
+            {filtering ? `Nenhum ${info.singular} encontrado` : "Seu catálogo está vazio"}
           </p>
           <p className="mt-1 text-sm text-slate-500">
             {filtering
               ? "Tente outra palavra ou mude o filtro."
-              : "Cadastre os produtos com fotos e preço para o bot e a IA mostrarem aos clientes."}
+              : `Cadastre os ${noun} com fotos e preço para o bot e a IA mostrarem aos clientes.`}
           </p>
           {!filtering && canManage && <div className="mt-4 flex justify-center">{newButton}</div>}
         </div>
@@ -166,11 +174,12 @@ const CatalogPage: React.FC = () => {
     }
     return (
       <>
-        <p className="mb-3 text-xs text-slate-500">{total === 1 ? "1 produto" : `${total} produtos`}</p>
+        <p className="mb-3 text-xs text-slate-500">{total === 1 ? `1 ${info.singular}` : `${total} ${noun}`}</p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {products.map((product) => (
             <ProductCard
               key={product.id}
+              segment={segment}
               product={product}
               canManage={canManage}
               onEdit={() => setEditing({ product })}
@@ -196,9 +205,9 @@ const CatalogPage: React.FC = () => {
           <div className="flex items-center gap-3">
             <PreTitleIcon icon={PackageIcon} />
             <div>
-              <h1 className="text-2xl font-semibold text-gray-900">Catálogo</h1>
+              <h1 className="text-2xl font-semibold text-gray-900">{info.menu}</h1>
               <p className="mt-1 text-sm text-gray-500">
-                Produtos que o bot e a IA mostram aos clientes, com fotos e preço.
+                {info.plural} que o bot e a IA mostram aos clientes, com fotos e preço.
               </p>
             </div>
           </div>

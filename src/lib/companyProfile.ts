@@ -1,5 +1,6 @@
 // Dados da empresa (Configurações > Dados da empresa): máscaras e validação
 // do formulário. O banco (clinic_update_profile) valida de novo.
+import { SEGMENTS, normalizeSegment } from "../../supabase/functions/_shared/catalogSegments.ts";
 
 export type CompanyProfile = {
   name: string;
@@ -15,6 +16,8 @@ export type CompanyProfile = {
   neighborhood: string;
   city: string;
   state: string;
+  /** Segmento (Imobiliária, Veículos...): define os campos do Catálogo. */
+  segment: string;
 };
 
 export type CompanyProfileErrors = Partial<Record<keyof CompanyProfile, string>>;
@@ -33,6 +36,7 @@ export const COMPANY_PROFILE_FIELDS: (keyof CompanyProfile)[] = [
   "neighborhood",
   "city",
   "state",
+  "segment",
 ];
 
 export const BRAZIL_STATES = [
@@ -61,6 +65,7 @@ export const profileFromClinic = (
     neighborhood: value("neighborhood"),
     city: value("city"),
     state: value("state"),
+    segment: normalizeSegment(value("segment")),
   };
 };
 
@@ -162,6 +167,8 @@ export const validateCompanyProfile = (profile: CompanyProfile): CompanyProfileE
   if (postalCode && postalCode.length !== 8) errors.postal_code = "O CEP tem 8 números.";
 
   if (profile.state && !BRAZIL_STATES.includes(profile.state)) errors.state = "Escolha a UF.";
+
+  if (!(SEGMENTS as readonly string[]).includes(profile.segment)) errors.segment = "Escolha o segmento.";
 
   return errors;
 };

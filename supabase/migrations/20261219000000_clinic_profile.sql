@@ -10,8 +10,13 @@
 -- (nada no front escrevia nela; o onboarding cria a empresa por função
 -- security definer). anon não tem motivo para tocar na tabela.
 --
--- Leitura: antes só o admin lia a própria empresa, então o cabeçalho do
--- atendente ficava sem o nome dela. Agora todo membro lê a própria empresa.
+-- Segmento (segment): define os campos extras do Catálogo (Imobiliária,
+-- Veículos, Moda e roupas ou Outro). Lista igual a SEGMENTS em
+-- supabase/functions/_shared/catalogSegments.ts.
+--
+-- Leitura: a linha inteira continua só do admin (documento, telefone e
+-- endereço são dados do dono). O resto da equipe lê nome e segmento por
+-- clinic_member_summary, e o topo do app passa a mostrar o nome da empresa.
 -- =============================================================================
 
 begin;
@@ -29,7 +34,8 @@ alter table public.clinics
   add column if not exists neighborhood text,
   add column if not exists city text,
   add column if not exists state text,
-  add column if not exists updated_at timestamptz;
+  add column if not exists updated_at timestamptz,
+  add column if not exists segment text not null default 'general';
 
 alter table public.clinics
   drop constraint if exists clinics_name_length,
@@ -44,24 +50,32 @@ alter table public.clinics
   add constraint clinics_website_length check (website is null or char_length(website) <= 200),
   drop constraint if exists clinics_postal_code_format,
   add constraint clinics_postal_code_format check (postal_code is null or postal_code ~ '^\d{8}$'),
+  drop constraint if exists clinics_segment_valid,
+  add constraint clinics_segment_valid check (segment in ('general', 'real_estate', 'vehicles', 'fashion')),
   drop constraint if exists clinics_state_format,
   add constraint clinics_state_format check (state is null or state ~ '^[A-Z]{2}$');
 
--- Leitura: qualquer membro da própria empresa
-drop policy if exists "admins can view clinics" on public.clinics;
+-- Leitura da linha inteira (documento, telefone, endereço): só o admin, como
+-- antes. A regra "admins can view clinics" continua valendo.
 drop policy if exists "members can view own clinic" on public.clinics;
-create policy "members can view own clinic"
-  on public.clinics
-  for select
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.clinic_users cu
-      where cu.user_id = auth.uid()
-        and cu.clinic_id = clinics.id
-    )
-  );
+
+-- O resto da equipe lê só o nome (topo do app) e o segmento (campos do
+-- Catálogo) da própria empresa
+create or replace function public.clinic_member_summary(p_clinic_id uuid)
+returns table (id uuid, name text, segment text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select c.id, c.name, c.segment
+    from public.clinics c
+   where c.id = p_clinic_id
+     and public.is_clinic_member(p_clinic_id);
+$$;
+
+revoke execute on function public.clinic_member_summary(uuid) from public, anon;
+grant execute on function public.clinic_member_summary(uuid) to authenticated;
 
 revoke all on table public.clinics from anon;
 revoke insert, update, delete, truncate, trigger, references on table public.clinics from authenticated;
@@ -91,6 +105,8 @@ declare
   v_neighborhood text := nullif(btrim(coalesce(p_profile->>'neighborhood', '')), '');
   v_city text := nullif(btrim(coalesce(p_profile->>'city', '')), '');
   v_state text := nullif(upper(btrim(coalesce(p_profile->>'state', ''))), '');
+  -- Sem a chave, o segmento não muda
+  v_segment text := nullif(btrim(coalesce(p_profile->>'segment', '')), '');
 begin
   if auth.uid() is null or p_clinic_id is null or not public.is_clinic_admin_of(p_clinic_id) then
     raise exception 'Só o administrador da empresa pode alterar os dados da empresa.';
@@ -137,6 +153,10 @@ begin
     raise exception 'CEP inválido. Use 8 números.';
   end if;
 
+  if v_segment is not null and v_segment not in ('general', 'real_estate', 'vehicles', 'fashion') then
+    raise exception 'Segmento inválido.';
+  end if;
+
   if v_state is not null and v_state not in (
     'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB',
     'PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'
@@ -167,6 +187,7 @@ begin
          neighborhood = v_neighborhood,
          city = v_city,
          state = v_state,
+         segment = coalesce(v_segment, segment),
          updated_at = now()
    where id = p_clinic_id
   returning * into v_row;

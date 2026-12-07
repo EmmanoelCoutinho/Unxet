@@ -192,6 +192,48 @@ describe("photosLeft", () => {
   });
 });
 
+describe("segmento da empresa", () => {
+  const imovel = product(1, {
+    name: "Apto Centro",
+    price: 2500,
+    description: "Reformado",
+    attributes: { negocio: "aluguel", tipo: "apartamento", quartos: 2, vagas: 1, bairro: "Centro", cep: "13010000", condominio: 400 },
+  });
+
+  it("legenda com o preço por mês, o resumo e os detalhes, sem o CEP", () => {
+    const caption = productCaption(imovel, "real_estate");
+    expect(caption).toBe(
+      "*Apto Centro*\nR$ 2.500,00/mês\nApartamento · 2 quartos · 1 vaga · Centro\nNegócio: Aluguel\nCondomínio: R$ 400,00\n\nReformado",
+    );
+    expect(caption).not.toContain("13010000");
+  });
+
+  it("lista fala em imóveis e mostra o resumo", () => {
+    const list = buildCatalogList({ message: "", title: "", products: [imovel], page: 0, pages: 2, canGoToMenu: false, segment: "real_estate" });
+    expect(list.interactive.bodyText).toContain("imóveis");
+    expect(list.interactive.buttonText).toBe("Ver imóveis");
+    const rows = list.interactive.sections[0].rows;
+    expect(rows[0].description).toBe("R$ 2.500,00/mês · Apartamento · 2 quartos · 1 vaga · Centro");
+    expect(rows[1].title).toBe("Ver mais imóveis");
+    expect(list.text).toContain("1 - Apto Centro (R$ 2.500,00/mês) - Apartamento · 2 quartos · 1 vaga · Centro");
+  });
+
+  it("busca com filtros traz mais do banco e filtra aqui", async () => {
+    const rows = [
+      { id: ID(1), name: "A", price: "300000", description: null, attributes: { quartos: 2 }, product_images: [] },
+      { id: ID(2), name: "B", price: "500000", description: null, attributes: { quartos: 3 }, product_images: [] },
+    ];
+    const { client, calls } = fakeSupabase({ data: rows, error: null, count: 2 });
+    const res = await searchProducts(client, "clinic", "", 10, {
+      segment: "real_estate",
+      filters: { quartos_min: 3, preco_max: null },
+    });
+    expect(res.products.map((p) => p.id)).toEqual([ID(2)]);
+    expect(res.total).toBe(1);
+    expect(calls).toContainEqual(["limit", 300]);
+  });
+});
+
 describe("loadCatalogPage", () => {
   it("traz uma página com as fotos na ordem", async () => {
     const { client, calls } = fakeSupabase({

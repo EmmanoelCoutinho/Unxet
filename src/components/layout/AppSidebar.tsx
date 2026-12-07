@@ -29,6 +29,7 @@ import { useClinic } from "../../contexts/ClinicContext";
 import { useIsBelowLg } from "../../hooks/useMediaQuery";
 import { useInternalUnreadTotal } from "../../modules/internalChat/hooks/useInternalChat";
 import type { Permission } from "../../modules/roles/permissions";
+import { segmentInfo } from "../../../supabase/functions/_shared/catalogSegments.ts";
 
 export type SidebarGroupId = "atendimento" | "vendas" | "gestao";
 
@@ -146,7 +147,8 @@ const allSidebarItems: SidebarItem[] = [
     planFeature: "scheduled_messages",
     group: "vendas",
   },
-  { label: "Catálogo", icon: PackageIcon, path: "/inbox/catalog", group: "vendas" },
+  // O nome muda com o segmento da empresa ("Imóveis", "Veículos")
+  { label: "Catálogo", icon: PackageIcon, path: "/inbox/catalog", planFeature: "catalog", group: "vendas" },
   {
     label: "Campanhas",
     icon: MegaphoneIcon,
@@ -254,16 +256,19 @@ export const tutorialsItem: SidebarItem = {
  * empresa carrega, vale a visão de atendente (não pisca item de admin).
  */
 export const useSidebarNavigation = () => {
-  const { membership, hasFeature, can } = useClinic();
+  const { membership, hasFeature, can, clinic } = useClinic();
   const isAdmin = membership?.role === "admin";
+  const catalogLabel = segmentInfo(clinic?.segment).menu;
 
   return {
-    items: sidebarItems.filter(
-      (item) =>
-        (isAdmin || !item.adminOnly) &&
-        (!item.permission || can(item.permission)) &&
-        (!item.planFeature || hasFeature(item.planFeature)),
-    ),
+    items: sidebarItems
+      .filter(
+        (item) =>
+          (isAdmin || !item.adminOnly) &&
+          (!item.permission || can(item.permission)) &&
+          (!item.planFeature || hasFeature(item.planFeature)),
+      )
+      .map((item) => (item.path === "/inbox/catalog" ? { ...item, label: catalogLabel } : item)),
     settings: isAdmin ? settingsItem : null,
     tutorials: tutorialsItem,
     isAdmin,

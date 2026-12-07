@@ -49,6 +49,8 @@ export const BotNodesEditor = ({
   const { clinic, subscription, hasFeature } = useClinic();
   const aiContracted =
     AI_ASSISTANT_ENABLED && (subscription?.ai_replies_addon ?? null) !== null;
+  // Catálogo só no plano que tem o recurso (etapa e opção da IA)
+  const catalogOn = hasFeature("catalog");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [creatingRoot, setCreatingRoot] = useState(false);
@@ -503,7 +505,11 @@ export const BotNodesEditor = ({
                 aria-label="Tipo da etapa"
                 className={[
                   "grid gap-1 rounded-xl bg-slate-100 p-1",
-                  aiContracted || current.kind === "ai" ? "sm:grid-cols-3" : "sm:grid-cols-2",
+                  (aiContracted || current.kind === "ai") && (catalogOn || current.kind === "catalog")
+                    ? "sm:grid-cols-3"
+                    : aiContracted || current.kind === "ai" || catalogOn || current.kind === "catalog"
+                      ? "grid-cols-2"
+                      : "hidden",
                 ].join(" ")}
               >
                 {(
@@ -513,7 +519,11 @@ export const BotNodesEditor = ({
                     { kind: "ai", label: "Atendimento com IA", Icon: SparklesIcon },
                   ] as const
                 )
-                  .filter(({ kind }) => kind !== "ai" || aiContracted || current.kind === "ai")
+                  .filter(
+                    ({ kind }) =>
+                      (kind !== "ai" || aiContracted || current.kind === "ai") &&
+                      (kind !== "catalog" || catalogOn || current.kind === "catalog"),
+                  )
                   .map(({ kind, label, Icon }) => {
                   const active = current.kind === kind;
                   return (
@@ -608,6 +618,7 @@ export const BotNodesEditor = ({
                 />
               </div>
               {departmentField}
+              {(catalogOn || current.aiCatalog) && (
               <Toggle
                 checked={current.aiCatalog}
                 disabled={!editable}
@@ -615,6 +626,7 @@ export const BotNodesEditor = ({
                 label="Pode mostrar o Catálogo"
                 helper="A IA procura os produtos ativos do Catálogo, informa preço e descrição e manda as fotos ao cliente."
               />
+              )}
               <Toggle
                 checked={current.aiAgenda}
                 disabled={!editable}

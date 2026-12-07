@@ -40,6 +40,8 @@ import { ProductPicker } from "../../modules/catalog/components/ProductPicker";
 import { productPhotoUrl } from "../../modules/catalog/api/catalog";
 import type { Product } from "../../modules/catalog/types";
 import { productMessages } from "../../modules/catalog/utils/catalog";
+import { useHasActiveProducts } from "../../modules/catalog/hooks/useCatalog";
+import { segmentInfo } from "../../../supabase/functions/_shared/catalogSegments.ts";
 import { QuotedMessage } from "./QuotedMessage";
 import { CloseButton } from "../ui/CloseButton";
 import type { MessageReplyPreview } from "../../types";
@@ -218,7 +220,12 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const attachmentsRef = useRef<HTMLDivElement | null>(null);
   const quickMessagesRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const { clinicId } = useClinic();
+  const { clinicId, clinic, hasFeature } = useClinic();
+  // "Produto" no anexo: só com o Catálogo no plano e pelo menos um produto ativo
+  const catalogSegment = clinic?.segment;
+  const catalogOn = hasFeature("catalog");
+  const hasProducts = useHasActiveProducts(clinicId ?? null, catalogOn && !disabled);
+  const productLabel = segmentInfo(catalogSegment).singular.replace(/^./, (c) => c.toUpperCase());
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
@@ -1239,7 +1246,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   // igual ao que o bot e a IA mandam. A fila da conversa mantém a ordem.
   const sendProduct = (product: Product) => {
     if (disabled) return;
-    for (const item of productMessages(product, { captionsSupported, photoUrl: productPhotoUrl })) {
+    for (const item of productMessages(product, { captionsSupported, photoUrl: productPhotoUrl, segment: catalogSegment })) {
       onSend(item);
     }
   };
@@ -1422,6 +1429,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
                   <span className="text-xs text-gray-500">Abrir</span>
                 </button>
 
+                {catalogOn && hasProducts && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1434,10 +1442,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
                 >
                   <span className="flex items-center gap-2 text-gray-800">
                     <PackageIcon className="w-4 h-4" />
-                    Produto
+                    {productLabel}
                   </span>
                   <span className="text-xs text-gray-500">Catálogo</span>
                 </button>
+                )}
 
                 {allowContacts && (
                   <button
@@ -1649,7 +1658,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       />
 
       <ProductPicker
-        open={showProducts && !disabled}
+        open={showProducts && !disabled && catalogOn}
         clinicId={clinicId}
         onClose={() => setShowProducts(false)}
         onSelect={sendProduct}

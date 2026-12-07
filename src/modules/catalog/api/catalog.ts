@@ -25,6 +25,7 @@ type ProductRow = {
   price: string | number | null;
   description: string | null;
   active: boolean;
+  attributes: Record<string, unknown> | null;
   product_images: { storage_path: string; position: number }[] | null;
 };
 
@@ -34,6 +35,7 @@ const mapProduct = (row: ProductRow): Product => ({
   price: row.price === null ? null : Number(row.price),
   description: row.description,
   active: row.active,
+  attributes: row.attributes && typeof row.attributes === "object" ? row.attributes : {},
   photos: [...(row.product_images ?? [])]
     .sort((a, b) => a.position - b.position)
     .map((image) => image.storage_path),
@@ -48,7 +50,7 @@ export const listProducts = async (params: {
   const from = params.page * PRODUCTS_PAGE;
   let query = supabase
     .from("products")
-    .select("id, name, price, description, active, product_images(storage_path, position)", { count: "exact" })
+    .select("id, name, price, description, active, attributes, product_images(storage_path, position)", { count: "exact" })
     .eq("clinic_id", params.clinicId);
   if (params.status !== "all") query = query.eq("active", params.status === "active");
   for (const word of searchWords(params.search)) query = query.ilike("search_text", `%${word}%`);
@@ -101,8 +103,20 @@ export const saveProduct = async (params: {
     p_description: input.description,
     p_active: input.active,
     p_images: paths,
+    p_attributes: input.attributes,
   });
   if (error) throw error;
+};
+
+/** A empresa tem pelo menos um produto ativo? (opção "Produto" no anexo da conversa) */
+export const hasActiveProducts = async (clinicId: string) => {
+  const { count, error } = await supabase
+    .from("products")
+    .select("id", { count: "exact", head: true })
+    .eq("clinic_id", clinicId)
+    .eq("active", true);
+  if (error) throw error;
+  return (count ?? 0) > 0;
 };
 
 export const deleteProduct = async (clinicId: string, id: string) => {

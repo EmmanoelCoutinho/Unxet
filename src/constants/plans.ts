@@ -11,7 +11,8 @@ export type PlanFeature =
   | "scheduled_messages"
   | "analytics"
   | "audio_transcription"
-  | "internal_chat";
+  | "internal_chat"
+  | "catalog";
 
 export type SubscriptionStatus =
   | "trial"
@@ -74,6 +75,7 @@ export const PLAN_HIGHLIGHTS: Record<PlanCode, string[]> = {
     "Campanhas pelo WhatsApp oficial com resultado",
     "Transcrição de áudios",
     "Chat interno da equipe",
+    "Catálogo de produtos com envio pelo bot e pela IA",
     "Suporte prioritário no WhatsApp",
   ],
   empresarial: [
@@ -95,6 +97,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   analytics: "Painel de desempenho",
   audio_transcription: "Transcrição de áudios",
   internal_chat: "Chat interno",
+  catalog: "Catálogo",
 };
 
 // Nomes no plural pedem "fazem parte"
@@ -106,6 +109,7 @@ export const FEATURE_IS_PLURAL: Record<PlanFeature, boolean> = {
   analytics: false,
   audio_transcription: false,
   internal_chat: false,
+  catalog: false,
 };
 
 export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {

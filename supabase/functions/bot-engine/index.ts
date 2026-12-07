@@ -11,7 +11,8 @@ import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, DEFAULT_TIMEZONE, buildAgendaClock, buildAgendaMemory, buildAgendaPrompt, formatAgendaLog, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
 import { buildCatalogList, buildProductActions, catalogPageOf, loadCatalogPage, loadProduct, parseCatalogChoice, photosLeft, productPhotoMime, sendProductPhotos } from "../_shared/catalog.ts";
-import { CATALOG_PROMPT, CATALOG_TOOLS, CATALOG_TOOL_NAMES, createCatalogContext, runCatalogTool } from "../_shared/catalogTools.ts";
+import { normalizeSegment } from "../_shared/catalogSegments.ts";
+import { catalogPrompt, catalogTools, CATALOG_TOOL_NAMES, createCatalogContext, runCatalogTool } from "../_shared/catalogTools.ts";
 import { MEDIA_BUCKET } from "../_shared/media.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -1122,6 +1123,17 @@ async function getClinicName(supabase, clinicId) {
   const { data } = await supabase.from("clinics").select("name").eq("id", clinicId).maybeSingle();
   return data?.name ?? "";
 }
+/** Catálogo no plano da empresa e o segmento dela (campos e filtros). */ async function getCatalogSetup(supabase, clinicId) {
+  const [enabled, { data, error }] = await Promise.all([
+    clinicHasFeature(supabase, clinicId, "catalog"),
+    supabase.from("clinics").select("segment").eq("id", clinicId).maybeSingle()
+  ]);
+  if (error) console.error("getCatalogSetup error:", error);
+  return {
+    enabled: enabled === true,
+    segment: normalizeSegment(data?.segment)
+  };
+}
 async function getDepartmentName(supabase, clinicId, departmentId) {
   if (!departmentId) return null;
   const { data } = await supabase.from("departments").select("name").eq("id", departmentId).eq("clinic_id", clinicId).maybeSingle();
@@ -1598,16 +1610,19 @@ async function recordAiTokens(supabase, clinicId, usage) {
     });
   };
   // Catálogo ligado na etapa: a IA procura produtos e manda as fotos
+  // (só com o Catálogo no plano da empresa)
   let catalogCtx = null;
-  if (node.ai_catalog_enabled) {
-    system = `${system}\n\n${CATALOG_PROMPT}`;
+  const catalogSetup = node.ai_catalog_enabled ? await getCatalogSetup(supabase, clinicId) : null;
+  if (catalogSetup?.enabled) {
+    system = `${system}\n\n${catalogPrompt(catalogSetup.segment)}`;
     tools = [
       ...tools,
-      ...CATALOG_TOOLS
+      ...catalogTools(catalogSetup.segment)
     ];
     catalogCtx = createCatalogContext({
       supabase,
       clinicId,
+      segment: catalogSetup.segment,
       sendImage: (storagePath, caption)=>sendBotImage({
           supabase,
           clinicId,
@@ -2284,10 +2299,15 @@ async function sendCatalogPage(params, page) {
   const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node } = params;
   let list;
   try {
-    const [catalog, menuNode] = await Promise.all([
+    const [catalog, menuNode, setup] = await Promise.all([
       loadCatalogPage(supabase, clinicId, page),
-      getCatalogMenuNode(params)
+      getCatalogMenuNode(params),
+      getCatalogSetup(supabase, clinicId)
     ]);
+    // Plano sem o Catálogo: a etapa não mostra nada e passa para a equipe
+    if (!setup.enabled) {
+      return handoffFromCatalog(params, "catalog_unavailable", UNRECOGNIZED_HANDOFF_TEXT);
+    }
     if (catalog.products.length === 0) {
       return handoffFromCatalog(params, "catalog_empty", CATALOG_EMPTY_TEXT);
     }
@@ -2295,7 +2315,8 @@ async function sendCatalogPage(params, page) {
       ...catalog,
       message: node.message ?? "",
       title: node.title ?? "",
-      canGoToMenu: Boolean(menuNode)
+      canGoToMenu: Boolean(menuNode),
+      segment: setup.segment
     });
     await saveCatalogState(supabase, session, list.state);
   } catch (err) {
@@ -2332,6 +2353,10 @@ async function processCatalogChoice(params, choice) {
   });
   if (choice.type === "human") {
     return handoffFromCatalog(params, "catalog_human", AI_TRANSFER_TEXT);
+  }
+  const setup = await getCatalogSetup(supabase, clinicId);
+  if (!setup.enabled) {
+    return handoffFromCatalog(params, "catalog_unavailable", UNRECOGNIZED_HANDOFF_TEXT);
   }
   if (choice.type === "menu") {
     const menuNode = await getCatalogMenuNode(params);
@@ -2376,6 +2401,7 @@ async function processCatalogChoice(params, choice) {
   const { stopped } = await sendProductPhotos({
     product,
     maxPhotos: await photosLeft(supabase, conversationId),
+    segment: setup.segment,
     sendText,
     sendImage: (storagePath, caption)=>sendBotImage({
         ...target,

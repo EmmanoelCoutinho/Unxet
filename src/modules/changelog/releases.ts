@@ -76,6 +76,14 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
     kind: "new",
+    text: "Segmento da empresa: em Dados da empresa, escolha Imobiliária, Veículos, Moda e roupas ou Outro. Na imobiliária, o Catálogo vira Imóveis, com venda ou aluguel, tipo, quartos, vagas, área, condomínio, IPTU e localização; em veículos, marca, modelo, ano, quilometragem e câmbio; em moda, tamanhos e cores.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA procura no Catálogo com filtros, como \"apartamento de 2 quartos até R$ 500 mil no Centro\", e as fotos enviadas pelo bot, pela IA ou pelo anexo da conversa levam os dados do imóvel, do veículo ou do produto.",
+  },
+  {
+    kind: "new",
     text: "Dados da empresa: em Configurações, o administrador cadastra e edita nome, razão social, CNPJ ou CPF, telefone, e-mail, site e endereço da empresa. O nome da empresa agora aparece no topo do app para toda a equipe.",
     adminOnly: true,
   },

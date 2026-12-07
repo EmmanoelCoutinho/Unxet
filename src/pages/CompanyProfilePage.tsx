@@ -20,6 +20,7 @@ import {
   type CompanyProfile,
   type CompanyProfileErrors,
 } from "../lib/companyProfile";
+import { SEGMENTS, segmentInfo } from "../../supabase/functions/_shared/catalogSegments.ts";
 
 // Configurações > Dados da empresa. Só o admin chega aqui (rota AdminOnly) e o
 // banco confere de novo em clinic_update_profile.
@@ -149,6 +150,38 @@ export const CompanyProfilePage: React.FC = () => {
                 placeholder: "00.000.000/0000-00",
               })}
             </div>
+          </Card>
+
+          <Card className="p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-slate-900">Segmento</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Define os campos do cadastro no Catálogo e o que o bot e a IA mostram aos clientes.
+            </p>
+            <div role="radiogroup" aria-label="Segmento" className="mt-5 grid gap-3 sm:grid-cols-2">
+              {SEGMENTS.map((segment) => {
+                const info = segmentInfo(segment);
+                const selected = values.segment === segment;
+                return (
+                  <button
+                    key={segment}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={saving}
+                    onClick={() => setField("segment", segment)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      selected
+                        ? "border-blue-500 bg-blue-50 ring-2 ring-blue-100"
+                        : "border-slate-200 bg-white hover:border-slate-300"
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold text-slate-900">{info.label}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">{info.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {errors.segment && <p className="mt-2 text-sm text-red-500">{errors.segment}</p>}
           </Card>
 
           <Card className="p-4 sm:p-6">

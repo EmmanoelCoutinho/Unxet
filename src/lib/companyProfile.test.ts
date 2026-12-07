@@ -5,6 +5,7 @@ import {
   formatDocument,
   formatPostalCode,
   profileFromClinic,
+  profilePayload,
   validateCompanyProfile,
 } from "./companyProfile";
 
@@ -32,6 +33,16 @@ describe("companyProfile", () => {
   it("formata CEP", () => {
     expect(formatPostalCode("01310100")).toBe("01310-100");
     expect(formatPostalCode("013")).toBe("013");
+  });
+
+  it("segmento: padrão Outro, valor desconhecido vira padrão e vai no salvamento", () => {
+    expect(profileFromClinic({ name: "x" }).segment).toBe("general");
+    expect(profileFromClinic({ name: "x", segment: "real_estate" }).segment).toBe("real_estate");
+    expect(profileFromClinic({ name: "x", segment: "foguete" }).segment).toBe("general");
+    expect(profilePayload(profileFromClinic({ name: "x", segment: "vehicles" })).segment).toBe("vehicles");
+    expect(validateCompanyProfile({ ...profileFromClinic({ name: "x" }), segment: "foguete" })).toEqual({
+      segment: "Escolha o segmento.",
+    });
   });
 
   it("valida o formulário", () => {

@@ -1,5 +1,5 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { PRODUCTS_PAGE, deleteProduct, listProducts, saveProduct } from "../api/catalog";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PRODUCTS_PAGE, deleteProduct, hasActiveProducts, listProducts, saveProduct } from "../api/catalog";
 import type { ProductInput, ProductStatusFilter } from "../types";
 
 const catalogKey = ["catalog"] as const;
@@ -26,6 +26,17 @@ export const useProducts = (clinicId: string | null, search: string, status: Pro
     loadMore: query.fetchNextPage,
     loadingMore: query.isFetchingNextPage,
   };
+};
+
+/** Tem produto ativo para mandar? Atualiza quando o catálogo muda. */
+export const useHasActiveProducts = (clinicId: string | null, enabled: boolean) => {
+  const query = useQuery({
+    queryKey: [...catalogKey, "has-active", clinicId],
+    queryFn: () => hasActiveProducts(clinicId!),
+    enabled: Boolean(clinicId) && enabled,
+    staleTime: 60_000,
+  });
+  return query.data === true;
 };
 
 export const useCatalogActions = (clinicId: string | null) => {
