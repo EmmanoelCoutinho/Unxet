@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { canSetPassword, clearSetPasswordGrant } from "../lib/passwordLink";
 import { translateAuthError } from "../lib/authErrors";
+import { isStrongPassword, passwordRules, PASSWORD_MIN_LENGTH, personalWords } from "../lib/passwordStrength";
 import { PasswordInput } from "../components/ui/PasswordInput";
 import { LegalConsent } from "../components/LegalLinks";
 import { AuthShell } from "../components/AuthShell";
@@ -18,10 +19,11 @@ export const SetPassword: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [allowed, setAllowed] = useState(false);
+  const [nameWords, setNameWords] = useState<string[]>([]);
 
   const canSubmit = useMemo(() => {
-    return allowed && password.length >= 8 && password === confirm && !loading;
-  }, [allowed, confirm, loading, password]);
+    return allowed && isStrongPassword(password, nameWords) && password === confirm && !loading;
+  }, [allowed, confirm, nameWords, loading, password]);
 
   useEffect(() => {
     const check = async () => {
@@ -30,6 +32,7 @@ export const SetPassword: React.FC = () => {
       // Uma sessão comum (já logada) precisa pedir o link por e-mail.
       if (canSetPassword(data.session)) {
         setAllowed(true);
+        setNameWords(personalWords({ name: data.session?.user?.user_metadata?.name, email: data.session?.user?.email }));
       } else {
         setError(
           "Este acesso expirou ou não veio de um link enviado por e-mail. Solicite um novo link para definir sua senha.",
@@ -43,8 +46,8 @@ export const SetPassword: React.FC = () => {
   const handleSubmit = async () => {
     setError(null);
 
-    if (password.length < 8) {
-      setError("A senha precisa ter pelo menos 8 caracteres.");
+    if (!isStrongPassword(password, nameWords)) {
+      setError("Escolha uma senha mais forte, seguindo as regras abaixo.");
       return;
     }
 
@@ -71,7 +74,7 @@ export const SetPassword: React.FC = () => {
     "w-full rounded-lg border border-gray-200 px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#0A84FF] focus:border-transparent";
 
   const rules = [
-    { ok: password.length >= 8, label: "Pelo menos 8 caracteres" },
+    ...passwordRules(password, nameWords),
     { ok: password.length > 0 && password === confirm, label: "As duas senhas são iguais" },
   ];
 
@@ -113,7 +116,7 @@ export const SetPassword: React.FC = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className={inputClass}
-                placeholder="Mínimo 8 caracteres"
+                placeholder={`Mínimo ${PASSWORD_MIN_LENGTH} caracteres`}
                 disabled={!allowed}
                 autoFocus
               />

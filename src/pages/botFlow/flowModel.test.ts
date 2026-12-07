@@ -253,3 +253,56 @@ describe("etapa de IA", () => {
     expect(countChanges(saved, current)).toBe(1);
   });
 });
+
+describe("etapa sem botões que passa para o atendente", () => {
+  const handoffNode: BotNodeRow = {
+    ...node("h", "root", 1),
+    node_type: "handoff",
+    message: "Olá! Seja bem-vindo.",
+    ai_handoff_department_id: "dep-2",
+  };
+
+  it("lê node_type handoff como etapa de mensagem que passa para a equipe", () => {
+    const stage = fromRows([handoffNode], {}).stages[0];
+    expect(stage.kind).toBe("menu");
+    expect(stage.afterMessage).toBe("handoff");
+    expect(stage.handoffDepartmentId).toBe("dep-2");
+  });
+
+  it("etapa de menu comum encerra e não guarda setor", () => {
+    const stage = fromRows([node("m", "root", 1)], {}).stages[0];
+    expect(stage.afterMessage).toBe("end");
+    expect(stage.handoffDepartmentId).toBe("");
+  });
+
+  it("grava handoff com o setor só quando não tem botões", () => {
+    const stage = fromRows([handoffNode], {}).stages[0];
+    expect(toStageColumns(stage, false)).toMatchObject({
+      node_type: "handoff",
+      ai_handoff_department_id: "dep-2",
+    });
+    expect(toStageColumns(stage, true)).toMatchObject({
+      node_type: "menu",
+      ai_handoff_department_id: null,
+    });
+    expect(toStageColumns({ ...stage, handoffDepartmentId: "" }, false)).toMatchObject({
+      node_type: "handoff",
+      ai_handoff_department_id: null,
+    });
+    expect(toStageColumns({ ...stage, afterMessage: "end" }, false)).toMatchObject({
+      node_type: "menu",
+      ai_handoff_department_id: null,
+    });
+  });
+
+  it("trocar a escolha ou o setor conta como alteração", () => {
+    const saved = fromRows([handoffNode], {});
+    const swap = (patch: object) => ({
+      ...saved,
+      stages: saved.stages.map((s) => ({ ...s, ...patch })),
+    });
+    expect(countChanges(saved, swap({ afterMessage: "end" }))).toBe(1);
+    expect(countChanges(saved, swap({ handoffDepartmentId: "dep-3" }))).toBe(1);
+    expect(countChanges(saved, saved)).toBe(0);
+  });
+});

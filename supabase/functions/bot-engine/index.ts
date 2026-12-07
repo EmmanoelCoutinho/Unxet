@@ -4,7 +4,7 @@ import { timingSafeEqual } from "../_shared/security.ts";
 import { clinicHasFeature } from "../_shared/plan.ts";
 import { classifyUnmatchedInput } from "../_shared/botInput.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
-import { AI_TOOL_END, AI_TOOL_SAVE_NAME, AI_TOOL_TRANSFER, SUMMARY_SYSTEM_PROMPT, aiQuietMs, aiUsageNotification, buildChatTurns, buildContactContext, buildPreviousSummaryContext, buildSummaryInput, buildSystemPrompt, cleanSummary, normalizeCustomerName, remainingQuietMs } from "../_shared/aiAssistant.ts";
+import { AI_TOOL_END, AI_TOOL_SAVE_NAME, AI_TOOL_TRANSFER, SUMMARY_SYSTEM_PROMPT, aiQuietMs, aiUsageNotification, buildChatTurns, buildContactContext, buildPreviousSummaryContext, buildSummaryInput, buildSystemPrompt, cleanSummary, guardAiReply, normalizeCustomerName, remainingQuietMs } from "../_shared/aiAssistant.ts";
 import { runInBackground } from "../_shared/transcription.ts";
 import { FUNNEL_PROMPT, FUNNEL_TOOLS, FUNNEL_TOOL_ADD, ensureOpenDeal } from "../_shared/funnel.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
@@ -1686,6 +1686,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
     ...turns
   ];
   const agendaLog = [];
+  // Resultados das ferramentas (catálogo, agenda): links que vierem daqui valem
+  const toolResultTexts = [];
   let response;
   for(let round = 0;; round++){
     try {
@@ -1759,6 +1761,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
           conversation_bot_session_id: session.id
         });
       }
+      toolResultTexts.push(typeof outcome.result === "string" ? outcome.result : JSON.stringify(outcome.result ?? ""));
       results.push({
         type: "tool_result",
         tool_use_id: call.id,
@@ -1789,7 +1792,26 @@ async function recordAiTokens(supabase, clinicId, usage) {
   if (response.stop_reason === "refusal") {
     return handoff("ai_refusal", AI_TRANSFER_TEXT);
   }
-  const text = response.content.filter((block)=>block.type === "text").map((block)=>block.text).join("\n").trim();
+  const rawText = response.content.filter((block)=>block.type === "text").map((block)=>block.text).join("\n").trim();
+  // Conferência em código (prompt injection): não vaza o funcionamento interno
+  // e só manda links que a empresa escreveu ou que vieram das ferramentas
+  const guarded = rawText ? guardAiReply({
+    text: rawText,
+    // Fora: dynamic() (nome do perfil e resumo vêm do que o cliente escreveu)
+    allowedSource: [
+      system,
+      ...toolResultTexts
+    ].join("\n"),
+    toolNames: tools.map((tool)=>tool.name)
+  }) : null;
+  if (guarded && (guarded.blocked || guarded.removedLinks.length > 0)) {
+    logStep("ai_reply_guarded", {
+      conversationId,
+      reason: guarded.reason ?? "links_removed",
+      removedLinks: guarded.removedLinks.length
+    });
+  }
+  const text = guarded?.text ?? "";
   const toolUse = response.content.find((block)=>block.type === "tool_use" && !isActionTool(block.name));
   if (toolUse?.name === AI_TOOL_TRANSFER) {
     const summary = typeof toolUse.input?.motivo === "string" ? toolUse.input.motivo : null;
@@ -2026,8 +2048,19 @@ async function executeNode(params) {
       }
     });
   }
+  // Etapa "Passar para o atendente" (etapa sem botões no editor): depois da
+  // mensagem a conversa vai para a equipe, no setor escolhido na etapa
+  // (ai_handoff_department_id) ou no atual. Com rodízio no setor, o serve()
+  // chama distribute_conversation no fim e ela vai para o atendente da vez.
   if (node.node_type === "handoff") {
-    await handoffConversation(supabase, conversationId, null);
+    const departmentId = node.ai_handoff_department_id ?? null;
+    await handoffConversation(supabase, conversationId, departmentId);
+    await insertConversationEvent(supabase, conversationId, "bot_handoff_to_human", {
+      bot_id: bot.id,
+      conversation_bot_session_id: session.id,
+      reason: "stage_handoff",
+      to_department_name: await getDepartmentName(supabase, clinicId, departmentId)
+    });
     await insertBotEvent(supabase, {
       clinicId,
       conversationId,
@@ -2035,7 +2068,10 @@ async function executeNode(params) {
       conversationBotSessionId: session.id,
       nodeId: node.id,
       eventType: "human_handoff",
-      payload: {}
+      payload: {
+        reason: "stage_handoff",
+        target_department_id: departmentId
+      }
     });
     await finishSession({
       supabase,
@@ -2043,7 +2079,10 @@ async function executeNode(params) {
       status: SESSION_STATUS_COMPLETED,
       endedReason: "handoff"
     });
-    return;
+    // Quem abriu esta etapa por um botão não continua o fluxo depois
+    return {
+      sessionFinished: true
+    };
   }
   if (node.node_type === "end") {
     await finishSession({

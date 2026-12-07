@@ -152,6 +152,8 @@ export const BotNodesEditor = ({
     aiAgenda: false,
     aiFunnel: false,
     aiCatalog: false,
+    afterMessage: "end",
+    handoffDepartmentId: "",
     name,
     message: "",
     // Inclui as chaves das etapas removidas ainda não salvas
@@ -681,6 +683,9 @@ export const BotNodesEditor = ({
             onOpenTag={(id) =>
               setTagOpenIds((prev) => new Set(prev).add(id))
             }
+            afterMessage={current.afterMessage}
+            handoffDepartmentId={current.handoffDepartmentId}
+            onChangeAfterMessage={(patch) => updateStage(patch)}
           />
           )}
         </div>
