@@ -78,6 +78,15 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-08",
+    changes: [
+      {
+        kind: "new",
+        text: "Botão \"Fale conosco\" no topo: abre uma conversa no WhatsApp com a equipe da Unxet, com a mensagem já pronta.",
+      },
+    ],
+  },
+  {
     date: "2026-12-04",
     changes: [
       {
