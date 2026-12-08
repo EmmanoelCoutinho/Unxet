@@ -6,7 +6,9 @@ import { SecureImage } from "../../../components/ui/SecureImage";
 import { productPhotoUrl } from "../api/catalog";
 import { useProducts } from "../hooks/useCatalog";
 import type { Product } from "../types";
-import { formatPrice } from "../utils/catalog";
+import { priceLabel } from "../utils/catalog";
+import { useClinic } from "../../../contexts/ClinicContext";
+import { segmentInfo } from "../../../../supabase/functions/_shared/catalogSegments.ts";
 
 const thumbFallback = (
   <div className="flex h-full w-full items-center justify-center text-slate-300">
@@ -21,6 +23,8 @@ export const ProductPicker: React.FC<{
   onClose: () => void;
   onSelect: (product: Product) => void;
 }> = ({ open, clinicId, onClose, onSelect }) => {
+  const { clinic } = useClinic();
+  const info = segmentInfo(clinic?.segment);
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
 
@@ -64,12 +68,12 @@ export const ProductPicker: React.FC<{
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Enviar produto"
+        aria-label={`Enviar ${info.singular}`}
         className="absolute left-1/2 top-1/2 flex max-h-[90dvh] w-[92vw] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-slate-200 bg-white shadow-xl"
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-4">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">Enviar produto</h3>
+            <h3 className="text-base font-semibold text-slate-900">Enviar {info.singular}</h3>
             <p className="mt-1 text-sm text-slate-500">
               O cliente recebe as fotos, com o nome, o preço e a descrição na primeira.
             </p>
@@ -149,7 +153,7 @@ export const ProductPicker: React.FC<{
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-slate-800">{product.name}</span>
                     <span className="block truncate text-xs text-slate-500">
-                      {formatPrice(product.price)} ·{" "}
+                      {priceLabel(product, clinic?.segment)} ·{" "}
                       {product.photos.length === 0
                         ? "sem foto"
                         : product.photos.length === 1

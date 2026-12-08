@@ -7,6 +7,9 @@ import { Toggle } from "../../../components/ui/Toggle";
 import { AgendaModal, FIELD_CLASS, LABEL_CLASS } from "../../agenda/components/AgendaModal";
 import { catalogErrorMessage, productPhotoUrl } from "../api/catalog";
 import { useCatalogActions } from "../hooks/useCatalog";
+import { useClinic } from "../../../contexts/ClinicContext";
+import { normalizeAttributes, segmentFields, segmentInfo } from "../../../../supabase/functions/_shared/catalogSegments.ts";
+import { ProductAttributesFields } from "./ProductAttributesFields";
 import type { Product } from "../types";
 import {
   DESCRIPTION_MAX,
@@ -14,6 +17,7 @@ import {
   NAME_MAX,
   PHOTO_ACCEPT,
   addPhotos,
+  attributesToForm,
   maskPriceInput,
   movePhoto,
   validateProduct,
@@ -29,10 +33,17 @@ export const ProductModal: React.FC<{
   onClose: () => void;
 }> = ({ clinicId, product, onClose }) => {
   const actions = useCatalogActions(clinicId);
+  const { clinic } = useClinic();
+  const segment = clinic?.segment;
+  const info = segmentInfo(segment);
+  const Noun = info.singular.charAt(0).toUpperCase() + info.singular.slice(1);
   const [name, setName] = useState(product?.name ?? "");
   const [price, setPrice] = useState(maskPriceInput(product?.price?.toFixed(2) ?? ""));
   const [description, setDescription] = useState(product?.description ?? "");
   const [active, setActive] = useState(product?.active ?? true);
+  const [attributes, setAttributes] = useState<Record<string, unknown>>(() =>
+    attributesToForm(segment, product?.attributes ?? {}),
+  );
   const [photos, setPhotos] = useState<PhotoDraft[]>(() =>
     (product?.photos ?? []).map((path) => ({ key: path, path, file: null, previewUrl: null })),
   );
@@ -67,11 +78,17 @@ export const ProductModal: React.FC<{
     try {
       await actions.save({
         id: product?.id ?? null,
-        input: { ...result.value, active, photos },
+        input: {
+          ...result.value,
+          active,
+          photos,
+          // Campos de outro segmento (a empresa trocou) continuam guardados
+          attributes: normalizeAttributes(segment, attributes, { keepOtherSegments: true }),
+        },
         onUploaded: (key, path) =>
           setPhotos((list) => list.map((photo) => (photo.key === key ? { ...photo, path } : photo))),
       });
-      toast.success(product ? "Produto atualizado." : "Produto cadastrado.");
+      toast.success(`${Noun} ${product ? "atualizado" : "cadastrado"}.`);
       onClose();
     } catch (err) {
       toast.error(catalogErrorMessage(err, "Não foi possível salvar o produto."));
@@ -80,7 +97,7 @@ export const ProductModal: React.FC<{
 
   return (
     <AgendaModal
-      title={product ? "Editar produto" : "Novo produto"}
+      title={product ? `Editar ${info.singular}` : `Novo ${info.singular}`}
       subtitle="O que o bot e a IA mostram ao cliente."
       onClose={close}
       width="max-w-2xl"
@@ -98,7 +115,13 @@ export const ProductModal: React.FC<{
               maxLength={NAME_MAX}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Ex.: Camiseta de algodão"
+              placeholder={
+                segment === "real_estate"
+                  ? "Ex.: Apartamento 2 quartos no Centro"
+                  : segment === "vehicles"
+                    ? "Ex.: Fiat Argo Drive 1.0 2021"
+                    : "Ex.: Camiseta de algodão"
+              }
               className={`${FIELD_CLASS} mt-1`}
             />
           </div>
@@ -128,13 +151,31 @@ export const ProductModal: React.FC<{
             maxLength={DESCRIPTION_MAX}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="Ex.: 100% algodão. Tamanhos P ao GG, nas cores azul e preta."
+            placeholder={
+              segment === "real_estate"
+                ? "Ex.: Reformado, sol da manhã, perto do metrô. Aceita financiamento."
+                : segment === "vehicles"
+                  ? "Ex.: Único dono, revisões na concessionária, IPVA pago."
+                  : "Ex.: 100% algodão. Tamanhos P ao GG, nas cores azul e preta."
+            }
             className={`${FIELD_CLASS} mt-1 resize-y`}
           />
           <p className="mt-1 text-right text-xs text-slate-400">
             {description.length}/{DESCRIPTION_MAX}
           </p>
         </div>
+
+        {segmentFields(segment).length > 0 && (
+          <div className="rounded-xl border border-slate-200 p-3 sm:p-4">
+            <p className="mb-3 text-sm font-semibold text-slate-800">Dados do {info.singular}</p>
+            <ProductAttributesFields
+              segment={segment}
+              values={attributes}
+              disabled={actions.saving}
+              onChange={(key, value) => setAttributes((prev) => ({ ...prev, [key]: value }))}
+            />
+          </div>
+        )}
 
         <div>
           <div className="flex items-baseline justify-between gap-3">

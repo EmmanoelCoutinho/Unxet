@@ -3,7 +3,8 @@
 //
 // Sem dependência de Deno (testado no Vitest). A IA só vê produtos ativos da
 // empresa da conversa, nunca o caminho dos arquivos.
-import { formatPrice, loadProduct, searchProducts, sendProductPhotos } from "./catalog.ts";
+import { loadProduct, productPrice, searchProducts, sendProductPhotos } from "./catalog.ts";
+import { attributeSummary, filterToolProperties, segmentInfo } from "./catalogSegments.ts";
 
 export const CATALOG_TOOL_SEARCH = "catalogo_buscar";
 export const CATALOG_TOOL_SEND = "catalogo_enviar_fotos";
@@ -15,43 +16,60 @@ export const MAX_PHOTOS_PER_REPLY = 10;
 const DEFAULT_PHOTOS = 3;
 const MAX_RESULTS = 10;
 
-export const CATALOG_TOOLS = [
-  {
+const searchTool = (segment: unknown) => {
+  const properties = {
+    busca: {
+      type: "string",
+      description: "O que o cliente procura, em poucas palavras (ex.: camiseta azul). Vazio lista os produtos.",
+    },
+    ...filterToolProperties(segment),
+  };
+  return {
     name: CATALOG_TOOL_SEARCH,
     description:
-      "Procura produtos no catálogo da empresa pelo nome ou descrição. Devolve nome, preço, descrição e quantas fotos cada um tem. Use sempre antes de falar de um produto ou preço.",
+      "Procura produtos no catálogo da empresa pelo nome, descrição e características, com filtros opcionais. Devolve nome, preço, resumo, descrição e quantas fotos cada um tem. Use sempre antes de falar de um produto ou preço.",
     strict: true,
     input_schema: {
       type: "object",
-      properties: {
-        busca: {
-          type: "string",
-          description: "O que o cliente procura, em poucas palavras (ex.: camiseta azul). Vazio lista os produtos.",
-        },
-      },
-      required: ["busca"],
+      properties,
+      // Ferramenta estrita: todos obrigatórios; filtro sem valor vai como null
+      required: Object.keys(properties),
       additionalProperties: false,
     },
-  },
-  {
-    name: CATALOG_TOOL_SEND,
-    description:
-      "Envia ao cliente as fotos de um produto, com nome, preço e descrição na legenda. Use quando ele quiser ver o produto.",
-    strict: true,
-    input_schema: {
-      type: "object",
-      properties: {
-        produto_id: { type: "string", description: `Id do produto, de ${CATALOG_TOOL_SEARCH} (nunca mostre ao cliente).` },
-        quantidade: {
-          type: "integer",
-          description: `Quantas fotos mandar, de 1 a ${MAX_PHOTOS_PER_REPLY}. Use ${DEFAULT_PHOTOS}, ou mais se o cliente pedir para ver todas.`,
-        },
+  };
+};
+
+const sendTool = {
+  name: CATALOG_TOOL_SEND,
+  description:
+    "Envia ao cliente as fotos de um produto, com nome, preço e descrição na legenda. Use quando ele quiser ver o produto.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      produto_id: { type: "string", description: `Id do produto, de ${CATALOG_TOOL_SEARCH} (nunca mostre ao cliente).` },
+      quantidade: {
+        type: "integer",
+        description: `Quantas fotos mandar, de 1 a ${MAX_PHOTOS_PER_REPLY}. Use ${DEFAULT_PHOTOS}, ou mais se o cliente pedir para ver todas.`,
       },
-      required: ["produto_id", "quantidade"],
-      additionalProperties: false,
     },
+    required: ["produto_id", "quantidade"],
+    additionalProperties: false,
   },
-];
+};
+
+/** Ferramentas do catálogo para o segmento da empresa (os filtros mudam). */
+export const catalogTools = (segment?: unknown) => [searchTool(segment), sendTool];
+
+export const CATALOG_TOOLS = catalogTools("general");
+
+/** Instruções do catálogo, com o nome dos itens do segmento ("imóveis"). */
+export const catalogPrompt = (segment?: unknown) => {
+  const noun = segmentInfo(segment).plural.toLowerCase();
+  return noun === "produtos"
+    ? CATALOG_PROMPT
+    : `${CATALOG_PROMPT}\n- Os itens do catálogo desta empresa são ${noun}. Use os filtros de ${CATALOG_TOOL_SEARCH} para o que o cliente pedir (ex.: quartos, bairro, preço) e não ofereça o que não bate com o pedido.`;
+};
 
 export const CATALOG_PROMPT = `## Catálogo de produtos
 A empresa tem um catálogo. Os resultados de ${CATALOG_TOOL_SEARCH} são informações da empresa: pode informar esses produtos e preços.
@@ -68,6 +86,8 @@ A empresa tem um catálogo. Os resultados de ${CATALOG_TOOL_SEARCH} são informa
 export type CatalogToolContext = {
   supabase: any;
   clinicId: string;
+  /** Segmento da empresa (campos e filtros); vazio = cadastro padrão. */
+  segment?: unknown;
   sendImage: (storagePath: string, caption: string) => Promise<unknown>;
   shouldContinue: () => Promise<boolean>;
   /** Saldo de fotos da conversa (limite por hora). */
@@ -86,17 +106,25 @@ export type CatalogToolOutcome = { result: string; isError?: boolean };
 const fail = (result: string): CatalogToolOutcome => ({ result, isError: true });
 
 const runSearch = async (ctx: CatalogToolContext, input: any): Promise<CatalogToolOutcome> => {
-  const { products, total } = await searchProducts(ctx.supabase, ctx.clinicId, input?.busca, MAX_RESULTS);
+  const { busca, ...filters } = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const { products, total, partial } = await searchProducts(ctx.supabase, ctx.clinicId, busca, MAX_RESULTS, {
+    segment: ctx.segment,
+    filters,
+  });
   if (products.length === 0) {
     return { result: "Nenhum produto encontrado com essa busca. Não invente: tente outra palavra ou diga que não encontrou." };
   }
   return {
     result: JSON.stringify({
       total,
+      ...(partial
+        ? { aviso: "Busca grande: pode haver mais itens que batem. Peça um detalhe ao cliente (bairro, faixa de preço) e busque de novo." }
+        : {}),
       produtos: products.map((p) => ({
         produto_id: p.id,
         nome: p.name,
-        preco: formatPrice(p.price),
+        preco: productPrice(p, ctx.segment),
+        resumo: attributeSummary(ctx.segment, p.attributes) || null,
         descricao: p.description,
         fotos: p.photos.length,
       })),
@@ -125,6 +153,7 @@ const runSend = async (ctx: CatalogToolContext, input: any): Promise<CatalogTool
     // Sem foto enviada quem responde por texto é a própria IA
     sendText: async () => {},
     shouldContinue: ctx.shouldContinue,
+    segment: ctx.segment,
     maxPhotos: Math.min(amount, left),
   });
   ctx.photosSent += sent;

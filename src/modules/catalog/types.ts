@@ -9,6 +9,8 @@ export type Product = {
   active: boolean;
   /** Caminhos no bucket whatsapp-media, a capa primeiro. */
   photos: string[];
+  /** Campos do segmento da empresa (quartos, ano, tamanhos...). */
+  attributes: Record<string, unknown>;
 };
 
 export type ProductInput = Omit<Product, "id" | "photos"> & { photos: PhotoDraft[] };

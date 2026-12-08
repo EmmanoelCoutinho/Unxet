@@ -23,7 +23,21 @@ type Clinic = {
   id: string;
   name?: string | null;
   slug?: string | null;
-  // adicione campos que você tiver na tabela clinics
+  // Dados da empresa (Configurações > Dados da empresa)
+  legal_name?: string | null;
+  document?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  postal_code?: string | null;
+  street?: string | null;
+  street_number?: string | null;
+  complement?: string | null;
+  neighborhood?: string | null;
+  city?: string | null;
+  state?: string | null;
+  // Segmento: define os campos do Catálogo (catalogSegments.ts)
+  segment?: string | null;
 };
 
 type ClinicMembership = {
@@ -171,7 +185,17 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    setClinic((clinicRow as Clinic) ?? null);
+    if (clinicRow) {
+      setClinic(clinicRow as Clinic);
+    } else {
+      // Fora do admin a linha inteira não aparece (documento, endereço):
+      // nome e segmento vêm desta função
+      const { data: summary } = await supabase.rpc("clinic_member_summary", {
+        p_clinic_id: membershipRow.clinic_id,
+      });
+      const row = Array.isArray(summary) ? summary[0] : summary;
+      setClinic((row as Clinic | undefined) ?? null);
+    }
 
     // 3) plano: o banco trava o que importa, aqui é só o que aparece na tela
     const [

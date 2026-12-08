@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_PHOTOS,
   addPhotos,
+  attributesToForm,
   checkPhoto,
   formatPrice,
   maskPriceInput,
@@ -12,6 +13,7 @@ import {
   validateProduct,
   type PhotoDraft,
 } from "./catalog";
+import { normalizeAttributes } from "../../../../supabase/functions/_shared/catalogSegments";
 
 const file = (name: string, type: string, size = 1000) => {
   const f = new File(["x"], name, { type });
@@ -119,6 +121,15 @@ describe("maskPriceInput", () => {
   });
 });
 
+describe("attributesToForm", () => {
+  it("valores do banco viram texto do formulário e voltam iguais ao salvar", () => {
+    const saved = { negocio: "venda", quartos: 3, area_util: 85.5, condominio: 1250.9, cep: "13010000", caracteristicas: ["piscina"], ano: 2020 };
+    const form = attributesToForm("real_estate", saved);
+    expect(form).toMatchObject({ quartos: "3", area_util: "85,5", condominio: "R$ 1.250,90", cep: "13010-000", ano: 2020 });
+    expect(normalizeAttributes("real_estate", form, { keepOtherSegments: true })).toEqual(saved);
+  });
+});
+
 describe("productMessages", () => {
   const url = (path: string) => `https://x/${path}`;
   const product = { name: "*Boné*", price: 49.9, description: "Preto", photos: ["c/products/a.jpg", "c/products/b.png"] };
@@ -128,6 +139,12 @@ describe("productMessages", () => {
       { type: "image", mediaUrl: "https://x/c/products/a.jpg", mediaMimeType: "image/jpeg", text: "*Boné*\nR$ 49,90\n\nPreto" },
       { type: "image", mediaUrl: "https://x/c/products/b.png", mediaMimeType: "image/png" },
     ]);
+  });
+
+  it("imóvel: preço por mês e os campos do segmento na legenda", () => {
+    const apto = { ...product, name: "Apto", price: 2500, description: null, attributes: { negocio: "aluguel", tipo: "apartamento", quartos: 2 } };
+    const [first] = productMessages(apto, { captionsSupported: true, photoUrl: url, segment: "real_estate" });
+    expect(first.text?.split(String.fromCharCode(10))).toEqual(["*Apto*", "R$ 2.500,00/mês", "Apartamento · 2 quartos", "Negócio: Aluguel"]);
   });
 
   it("canal sem legenda: fotos e depois o texto", () => {

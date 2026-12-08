@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   CATALOG_TOOLS,
+  catalogPrompt,
+  catalogTools,
   CATALOG_TOOL_NAMES,
   CATALOG_TOOL_SEARCH,
   CATALOG_TOOL_SEND,
@@ -9,6 +11,8 @@ import {
   createCatalogContext,
   runCatalogTool,
 } from "./catalogTools";
+import { AGENDA_TOOLS } from "./agendaTools";
+import { FUNNEL_TOOLS } from "./funnel";
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -69,6 +73,43 @@ describe("ferramentas", () => {
   });
 });
 
+describe("segmento da empresa", () => {
+  it("a busca ganha os filtros do segmento, todos obrigatórios (aceitam null)", () => {
+    const search = catalogTools("real_estate")[0];
+    const props = search.input_schema.properties as Record<string, unknown>;
+    expect(Object.keys(props)).toEqual(expect.arrayContaining(["busca", "preco_max", "quartos_min", "negocio", "bairro"]));
+    expect(search.input_schema.required).toEqual(Object.keys(props));
+    expect(Object.keys(catalogTools("general")[0].input_schema.properties)).toEqual(["busca", "preco_min", "preco_max"]);
+    expect(catalogPrompt("real_estate")).toContain("imóveis");
+  });
+
+  it("filtra e devolve o resumo e o preço por mês", async () => {
+    const rows = [
+      { ...row(1), price: "2500", attributes: { negocio: "aluguel", tipo: "apartamento", quartos: 2 } },
+      { ...row(2), price: "3000", attributes: { negocio: "aluguel", tipo: "casa", quartos: 3 } },
+    ];
+    const { ctx } = context(rows, { segment: "real_estate" });
+    const res = await runCatalogTool(ctx, CATALOG_TOOL_SEARCH, { busca: "", quartos_min: 3, preco_max: null, negocio: null });
+    const data = JSON.parse(res.result);
+    expect(data.produtos.map((p: { produto_id: string }) => p.produto_id)).toEqual([ID(2)]);
+    expect(data.produtos[0]).toMatchObject({ preco: "R$ 3.000,00/mês", resumo: "Casa · 3 quartos" });
+  });
+});
+
+describe("limite da API", () => {
+  // Ferramentas estritas: no máximo 16 parâmetros com união (ex.: ["string", "null"])
+  // na requisição inteira. A etapa de IA soma agenda, funil e catálogo; folga de 2.
+  const unions = (tools: { input_schema: { properties: Record<string, { type?: unknown; anyOf?: unknown }> } }[]) =>
+    tools.flatMap((t) => Object.values(t.input_schema.properties)).filter((p) => Array.isArray(p.type) || p.anyOf).length;
+
+  it("agenda + funil + catálogo cabem em 16 em todo segmento", () => {
+    for (const segment of ["general", "real_estate", "vehicles", "fashion"]) {
+      const total = unions([...AGENDA_TOOLS, ...FUNNEL_TOOLS, ...catalogTools(segment)] as never);
+      expect(total, segment).toBeLessThanOrEqual(14);
+    }
+  });
+});
+
 describe("catalogo_buscar", () => {
   it("devolve nome, preço pronto e quantas fotos, sem caminho de arquivo", async () => {
     const { ctx } = context([row(1)]);
@@ -77,7 +118,7 @@ describe("catalogo_buscar", () => {
     const data = JSON.parse(res.result);
     expect(data.total).toBe(1);
     expect(data.produtos[0]).toEqual({
-      produto_id: ID(1), nome: "Produto 1", preco: "R$ 49,90", descricao: "Algodão", fotos: 2,
+      produto_id: ID(1), nome: "Produto 1", preco: "R$ 49,90", resumo: null, descricao: "Algodão", fotos: 2,
     });
     expect(res.result).not.toContain("products/");
   });

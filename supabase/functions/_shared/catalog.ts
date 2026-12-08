@@ -5,6 +5,8 @@
 // Supabase (service role) e a empresa da conversa: toda consulta filtra por
 // ela e só por produtos ativos.
 
+import { attributeLines, attributeSummary, databaseFilters, matchesFilters, priceSuffix, segmentInfo } from "./catalogSegments.ts";
+
 /** 7 produtos + ver mais + voltar + atendente = 10, o limite da lista do WhatsApp. */
 export const CATALOG_PAGE_SIZE = 7;
 export const MAX_PHOTOS_PER_PRODUCT = 10;
@@ -24,6 +26,8 @@ export type CatalogProduct = {
   description: string | null;
   /** Caminhos no bucket whatsapp-media, a capa primeiro. */
   photos: string[];
+  /** Campos do segmento da empresa (quartos, ano, tamanhos...). */
+  attributes?: Record<string, unknown>;
 };
 
 export type CatalogChoice =
@@ -75,6 +79,12 @@ export const formatPrice = (value: unknown): string => {
   return `R$ ${reais.replace(/\B(?=(\d{3})+$)/g, ".")},${centavos}`;
 };
 
+/** Preço com "/mês" no aluguel (imobiliária); sob consulta fica sem. */
+export const productPrice = (product: Pick<CatalogProduct, "price" | "attributes">, segment?: unknown) => {
+  const text = formatPrice(product.price);
+  return toPrice(product.price) === null ? text : `${text}${priceSuffix(segment, product.attributes)}`;
+};
+
 // ─── Busca ───────────────────────────────────────────────────────────────────
 
 /** Mesma regra de public.catalog_normalize (products.search_text). */
@@ -101,13 +111,16 @@ export const searchTerms = (query: unknown): string[] =>
     .map((word) => (word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word))
     .slice(0, MAX_TERMS);
 
-const COLUMNS = "id, name, price, description, product_images(storage_path, position)";
+const COLUMNS = "id, name, price, description, attributes, product_images(storage_path, position)";
+// Com filtros (quartos, preço...) a busca traz mais e filtra aqui
+const FILTER_SCAN_LIMIT = 300;
 
 const mapProduct = (row: any): CatalogProduct => ({
   id: row.id,
   name: oneLine(row.name),
   price: toPrice(row.price),
   description: row.description ?? null,
+  attributes: row.attributes && typeof row.attributes === "object" ? row.attributes : {},
   photos: [...(row.product_images ?? [])]
     .sort((a: any, b: any) => a.position - b.position)
     .map((image: any) => image.storage_path),
@@ -122,23 +135,40 @@ export async function searchProducts(
   clinicId: string,
   query: unknown,
   limit: number,
-): Promise<{ products: CatalogProduct[]; total: number }> {
+  options: { segment?: unknown; filters?: Record<string, unknown> } = {},
+): Promise<{ products: CatalogProduct[]; total: number; partial?: boolean }> {
   const terms = searchTerms(query);
+  const filters = Object.fromEntries(
+    Object.entries(options.filters ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== ""),
+  );
+  const filtering = Object.keys(filters).length > 0;
   const run = async (request: any) => {
     const { data, error, count } = await request
       .order("name", { ascending: true })
       .order("id", { ascending: true })
-      .limit(limit);
+      .limit(filtering ? FILTER_SCAN_LIMIT : limit);
     if (error) throw new Error(error.message);
-    const products = (data ?? []).map(mapProduct);
-    return { products, total: count ?? products.length };
+    const products: CatalogProduct[] = (data ?? []).map(mapProduct);
+    if (!filtering) return { products, total: count ?? products.length };
+    const matched = products.filter((p) => matchesFilters(options.segment, p, filters));
+    // Veio o máximo do banco: pode haver mais itens que batem
+    return { products: matched.slice(0, limit), total: matched.length, partial: products.length >= FILTER_SCAN_LIMIT };
   };
+  // Igual e contém vão para o banco; mínimo, máximo e listas são conferidos aqui
+  const withFilters = (request: any) =>
+    databaseFilters(options.segment, filters).reduce(
+      (req, f) => (f.kind === "eq" ? req.eq(f.column, f.value) : req.ilike(f.column, `%${f.value}%`)),
+      request,
+    );
 
   const all = await run(
-    terms.reduce((request, term) => request.ilike("search_text", `%${term}%`), activeProducts(supabase, clinicId)),
+    terms.reduce(
+      (request, term) => request.ilike("search_text", `%${term}%`),
+      withFilters(activeProducts(supabase, clinicId)),
+    ),
   );
   if (all.products.length > 0 || terms.length < 2) return all;
-  return run(activeProducts(supabase, clinicId).or(terms.map((t) => `search_text.ilike.%${t}%`).join(",")));
+  return run(withFilters(activeProducts(supabase, clinicId)).or(terms.map((t) => `search_text.ilike.%${t}%`).join(",")));
 }
 
 export async function loadCatalogPage(
@@ -176,12 +206,12 @@ export async function loadProduct(supabase: any, clinicId: string, id: unknown):
 
 // ─── O que o cliente recebe ──────────────────────────────────────────────────
 
-/** Legenda da primeira foto: nome, preço e descrição. */
-export const productCaption = (product: CatalogProduct): string => {
+/** Legenda da primeira foto: nome, preço, campos do segmento e descrição. */
+export const productCaption = (product: CatalogProduct, segment?: unknown): string => {
   // Asterisco no nome quebraria o negrito
   const name = oneLine(product.name.replace(/\*/g, ""));
   const description = String(product.description ?? "").trim();
-  const head = `*${name}*\n${formatPrice(product.price)}`;
+  const head = [`*${name}*`, productPrice(product, segment), ...attributeLines(segment, product.attributes)].join("\n");
   return cut(description ? `${head}\n\n${description}` : head, CAPTION_MAX);
 };
 
@@ -196,25 +226,35 @@ export const buildCatalogList = (params: {
   page: number;
   pages: number;
   canGoToMenu: boolean;
+  segment?: unknown;
 }) => {
-  const { products, page, pages, canGoToMenu } = params;
-  const intro = params.message.trim() || DEFAULT_LIST_TEXT;
+  const { products, page, pages, canGoToMenu, segment } = params;
+  // "imóveis", "veículos" ou "produtos", conforme o segmento da empresa
+  const noun = segmentInfo(segment).plural.toLowerCase();
+  const intro =
+    params.message.trim() ||
+    (segment ? `Veja nossos ${noun} e escolha um para receber as fotos e os detalhes:` : DEFAULT_LIST_TEXT);
   const lastPage = page + 1 >= pages;
 
   const items: { id: string; label: string; text: string; description?: string }[] = products.map((p) => {
-    const price = formatPrice(p.price);
+    const price = productPrice(p, segment);
+    const summary = attributeSummary(segment, p.attributes);
     return {
       id: `${ID_PRODUCT}${p.id}`,
       label: p.name,
-      text: `${p.name} (${price})`,
+      text: summary ? `${p.name} (${price}) - ${summary}` : `${p.name} (${price})`,
       // Nome cortado no título da lista aparece inteiro embaixo, com o preço
-      description: cut(p.name.length > ROW_TITLE_MAX ? `${price} - ${p.name}` : price, ROW_DESCRIPTION_MAX),
+      description: cut(
+        // Preço primeiro: nome longo não pode empurrar o preço para fora
+        [price, p.name.length > ROW_TITLE_MAX ? p.name : "", summary].filter(Boolean).join(" · "),
+        ROW_DESCRIPTION_MAX,
+      ),
     };
   });
   const add = (id: string, label: string) => items.push({ id, label, text: label });
   if (pages > 1) {
     if (lastPage) add(`${ID_PAGE}0`, "Ver do começo");
-    else add(`${ID_PAGE}${page + 1}`, "Ver mais produtos");
+    else add(`${ID_PAGE}${page + 1}`, `Ver mais ${noun}`);
   }
   if (canGoToMenu) add(ID_MENU, "Voltar ao início");
   add(ID_HUMAN, "Falar com atendente");
@@ -224,10 +264,10 @@ export const buildCatalogList = (params: {
     interactive: {
       type: "list" as const,
       bodyText: cut(intro, 1024),
-      buttonText: "Ver produtos",
+      buttonText: cut(`Ver ${noun}`, 20),
       sections: [
         {
-          title: cut(params.title.trim() || "Produtos", ROW_TITLE_MAX),
+          title: cut(params.title.trim() || segmentInfo(segment).plural, ROW_TITLE_MAX),
           rows: items.map((item) => ({
             id: item.id,
             title: cut(item.label, ROW_TITLE_MAX),
@@ -324,8 +364,9 @@ export async function sendProductPhotos(params: {
   sendText: (text: string) => Promise<unknown>;
   shouldContinue: () => Promise<boolean>;
   maxPhotos?: number;
+  segment?: unknown;
 }): Promise<{ sent: number; stopped: boolean }> {
-  const caption = productCaption(params.product);
+  const caption = productCaption(params.product, params.segment);
   const max = Math.min(params.maxPhotos ?? MAX_PHOTOS_PER_PRODUCT, MAX_PHOTOS_PER_PRODUCT);
   let sent = 0;
   for (const path of params.product.photos.slice(0, max)) {

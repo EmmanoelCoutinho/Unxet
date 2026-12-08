@@ -1,4 +1,6 @@
 import { parseMoney } from "../../../lib/money";
+import { productCaption as sharedCaption, productPrice } from "../../../../supabase/functions/_shared/catalog.ts";
+import { segmentFields } from "../../../../supabase/functions/_shared/catalogSegments.ts";
 
 // Limite do banco (product_images.position) e do envio pelo bot
 export const MAX_PHOTOS = 10;
@@ -90,12 +92,33 @@ export const maskPriceInput = (value: string) => {
   return `R$ ${reais},${cents.slice(-2)}`;
 };
 
-/** Legenda do produto: nome, preço e descrição (mesma do bot). */
-export const productCaption = (product: { name: string; price: number | null; description: string | null }) => {
-  const name = product.name.replace(/\*/g, "").replace(/\s+/g, " ").trim();
-  const head = `*${name}*\n${formatPrice(product.price).replace(/\s/g, " ")}`;
-  const description = product.description?.trim();
-  return (description ? `${head}\n\n${description}` : head).slice(0, 1024);
+type CaptionProduct = {
+  name: string;
+  price: number | null;
+  description: string | null;
+  attributes?: Record<string, unknown>;
+};
+
+/** Legenda do produto: a mesma que o bot e a IA mandam (nome, preço, campos e descrição). */
+export const productCaption = (product: CaptionProduct, segment?: unknown) =>
+  sharedCaption({ id: "", photos: [], ...product }, segment);
+
+/** Preço com "/mês" no aluguel de imóvel. */
+export const priceLabel = (product: Pick<CaptionProduct, "price" | "attributes">, segment?: unknown) =>
+  productPrice(product, segment);
+
+/** Valores salvos → texto do formulário (máscara de real e de CEP, decimal com vírgula). */
+export const attributesToForm = (segment: unknown, attributes: Record<string, unknown>) => {
+  const form: Record<string, unknown> = { ...attributes };
+  for (const field of segmentFields(segment)) {
+    const value = attributes[field.key];
+    if (typeof value === "number") {
+      form[field.key] = field.type === "money" ? maskPriceInput(value.toFixed(2)) : String(value).replace(".", ",");
+    } else if (field.type === "postal_code" && typeof value === "string" && value.length === 8) {
+      form[field.key] = `${value.slice(0, 5)}-${value.slice(5)}`;
+    }
+  }
+  return form;
 };
 
 export type ProductMessage = { type: "image" | "text"; text?: string; mediaUrl?: string; mediaMimeType?: string };
@@ -106,10 +129,10 @@ export type ProductMessage = { type: "image" | "text"; text?: string; mediaUrl?:
  * o texto. Sem foto: só o texto.
  */
 export const productMessages = (
-  product: { name: string; price: number | null; description: string | null; photos: string[] },
-  options: { captionsSupported: boolean; photoUrl: (path: string) => string },
+  product: CaptionProduct & { photos: string[] },
+  options: { captionsSupported: boolean; photoUrl: (path: string) => string; segment?: unknown },
 ): ProductMessage[] => {
-  const caption = productCaption(product);
+  const caption = productCaption(product, options.segment);
   const photos: ProductMessage[] = product.photos.slice(0, MAX_PHOTOS).map((path, index) => ({
     type: "image",
     mediaUrl: options.photoUrl(path),
