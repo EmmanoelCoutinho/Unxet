@@ -18,6 +18,7 @@ import { INTERNAL_MESSAGE_MAX_LENGTH } from "../api/internalChat";
 import { useVoiceRecorder } from "../hooks/useVoiceRecorder";
 import { formatDuration } from "../utils/attachments";
 import { MessageAttachment } from "./MessageAttachment";
+import { SpellcheckLayer } from "../../spellcheck/components/SpellcheckLayer";
 import {
   setActiveInternalThread,
   useInternalMessages,
@@ -539,24 +540,30 @@ export const ThreadView: React.FC<ThreadViewProps> = ({
             >
               <StickerIcon className="h-5 w-5" />
             </button>
-            <textarea
-              spellCheck
-              lang="pt-BR"
-              ref={textareaRef}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              rows={1}
-              maxLength={INTERNAL_MESSAGE_MAX_LENGTH}
-              placeholder="Mensagem..."
-              className={[
-                "min-w-0 flex-1 resize-none rounded-lg border border-gray-200 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[#0A84FF]",
-                dock
-                  ? "max-h-24 min-h-10 px-3 py-2 text-sm"
-                  : "max-h-32 min-h-11 px-3 py-2.5 sm:min-h-12 sm:px-4 sm:py-3",
-              ].join(" ")}
-            />
+            {/* Corretor do Unxet: sublinhado e sugestões numa camada por cima */}
+            <div className="relative min-w-0 flex-1">
+              <textarea
+                spellCheck={false}
+                lang="pt-BR"
+                autoCapitalize="sentences"
+                autoCorrect="on"
+                ref={textareaRef}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                rows={1}
+                maxLength={INTERNAL_MESSAGE_MAX_LENGTH}
+                placeholder="Mensagem..."
+                className={[
+                  "block w-full resize-none rounded-lg border border-gray-200 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[#0A84FF]",
+                  dock
+                    ? "max-h-24 min-h-10 px-3 py-2 text-sm"
+                    : "max-h-32 min-h-11 px-3 py-2.5 sm:min-h-12 sm:px-4 sm:py-3",
+                ].join(" ")}
+              />
+              <SpellcheckLayer textareaRef={textareaRef} value={text} />
+            </div>
             {text.trim() ? (
               <button
                 type="button"
