@@ -74,10 +74,6 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
  */
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
-  {
-    kind: "improved",
-    text: "Plano Essencial: agora com bots e editor visual.",
-  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
