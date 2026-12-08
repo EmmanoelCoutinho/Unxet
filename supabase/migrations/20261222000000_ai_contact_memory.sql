@@ -17,6 +17,13 @@
 -- contact_update é a mesma da 20261128000000, mais o name_confirmed_at.
 --
 -- Ordem de deploy: esta migration, depois as functions (bot-engine).
+--
+-- Era a 20261216000000 (a develop tem essa versão gravada para ela).
+-- Versões 20261215 a 20261223: a produção e a develop gravaram migrations
+-- diferentes nas versões 20261215, 20261216 e 20261217 (hotfixes da main x
+-- features da develop). O CLI compara só a versão, então as da develop foram
+-- para 20261221 a 20261223 e as da main ganharam cópias em 20261219 e 20261220,
+-- para rodarem também na develop. Todas podem rodar de novo sem efeito.
 -- =============================================================================
 
 begin;

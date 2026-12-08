@@ -17,6 +17,13 @@
 -- bot_nodes.ai_catalog_enabled (a IA consulta e envia). catalog_state da sessão
 -- guarda a última lista enviada, para o cliente responder com o número.
 --
+-- Era a 20261215000000 (a develop tem essa versão gravada para ela).
+-- Versões 20261215 a 20261223: a produção e a develop gravaram migrations
+-- diferentes nas versões 20261215, 20261216 e 20261217 (hotfixes da main x
+-- features da develop). O CLI compara só a versão, então as da develop foram
+-- para 20261221 a 20261223 e as da main ganharam cópias em 20261219 e 20261220,
+-- para rodarem também na develop. Todas podem rodar de novo sem efeito.
+--
 -- Ordem de deploy: aplique ANTES das edge functions (media-urls, bot-engine,
 -- bot-sender-whatsapp) e do front.
 -- =============================================================================
@@ -27,7 +34,8 @@ alter type public.bot_node_type add value if not exists 'catalog';
 begin;
 
 -- -----------------------------------------------------------------------------
--- 1. Permissão nova no catálogo (mesma lista de src/modules/roles/permissions.ts)
+-- 1. Permissão nova no catálogo (mesma lista de src/modules/roles/permissions.ts,
+--    com a pix.manage da 20261218000000_pix_keys)
 -- -----------------------------------------------------------------------------
 create or replace function public.clinic_permission_catalog()
 returns text[]
@@ -42,6 +50,7 @@ as $$
     'file_library.manage',
     'contacts.block',
     'messages.delete',
+    'pix.manage',
     'contacts.view',
     'leads.all',
     'campaigns.all',

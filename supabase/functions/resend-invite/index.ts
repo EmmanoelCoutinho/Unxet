@@ -16,7 +16,11 @@
  */
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { getAuthenticatedUser, getClinicMembership } from "../_shared/security.ts";
+import {
+  getAuthenticatedUser,
+  getClinicMembership,
+  hasMfaSession,
+} from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -82,6 +86,11 @@ serve(async (req) => {
       if (!platformAdmin) {
         log("forbidden_not_admin", { requesterId: requester.id, clinicId });
         return json(403, { error: "Forbidden" });
+      }
+      // Painel só com verificação em duas etapas (migration 20261223000000)
+      if (!hasMfaSession(req)) {
+        log("forbidden_mfa_required", { requesterId: requester.id });
+        return json(403, { error: "mfa_required" });
       }
     }
 

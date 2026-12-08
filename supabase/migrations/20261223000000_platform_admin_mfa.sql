@@ -19,6 +19,15 @@
 --
 -- Perdeu o celular? No Supabase: Authentication > Users > a pessoa > apagar o
 -- fator MFA. No próximo login o painel pede para cadastrar de novo.
+--
+-- Era a 20261217000000 (a develop tem essa versão gravada para ela). Fica por
+-- último de propósito: reescreve também as funções do painel das migrations
+-- anteriores (ex.: platform_pending_invites usa platform_assert_admin).
+-- Versões 20261215 a 20261223: a produção e a develop gravaram migrations
+-- diferentes nas versões 20261215, 20261216 e 20261217 (hotfixes da main x
+-- features da develop). O CLI compara só a versão, então as da develop foram
+-- para 20261221 a 20261223 e as da main ganharam cópias em 20261219 e 20261220,
+-- para rodarem também na develop. Todas podem rodar de novo sem efeito.
 
 create or replace function public.is_platform_admin()
 returns boolean
