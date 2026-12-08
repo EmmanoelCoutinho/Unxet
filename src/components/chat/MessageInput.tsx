@@ -46,6 +46,7 @@ import { useHasActiveProducts } from "../../modules/catalog/hooks/useCatalog";
 import { segmentInfo } from "../../../supabase/functions/_shared/catalogSegments.ts";
 import { QuotedMessage } from "./QuotedMessage";
 import { CloseButton } from "../ui/CloseButton";
+import { SpellcheckLayer } from "../../modules/spellcheck/components/SpellcheckLayer";
 import type { MessageReplyPreview } from "../../types";
 
 const MAX_AUDIO_FILE_BYTES = 16 * 1024 * 1024;
@@ -1544,38 +1545,42 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           </button>
         </div>
 
-        <textarea
-          spellCheck
-          lang="pt-BR"
-          autoCapitalize="sentences"
-          autoCorrect="on"
-          ref={textareaRef}
-          // Colar uma imagem (Ctrl+V) anexa em vez de enviar
-          onPaste={(event) => {
-            const files = Array.from(event.clipboardData.files);
-            if (files.length === 0) return;
-            event.preventDefault();
-            void addFiles(files);
-          }}
-          value={message}
-          onChange={(e) => {
-            setMessage(e.target.value);
-            setCaret(e.target.selectionStart ?? e.target.value.length);
-          }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-          onFocus={(e) => {
-            setInputFocused(true);
-            setCaret(e.currentTarget.selectionStart ?? 0);
-          }}
-          onBlur={() => setInputFocused(false)}
-          onKeyDown={handleKeyDown}
-          aria-expanded={slashOpen}
-          aria-autocomplete="list"
-          placeholder={placeholderText}
-          rows={1}
-          disabled={disabled}
-          className={`min-h-11 min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2.5 resize-none ${sm("sm:min-h-12 sm:px-4 sm:py-3")} max-h-40 overflow-y-hidden focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[#0A84FF] disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
-        />
+        {/* Corretor do Unxet: sublinhado e sugestões numa camada por cima */}
+        <div className="relative min-w-0 flex-1">
+          <textarea
+            spellCheck={false}
+            lang="pt-BR"
+            autoCapitalize="sentences"
+            autoCorrect="on"
+            ref={textareaRef}
+            // Colar uma imagem (Ctrl+V) anexa em vez de enviar
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+              if (files.length === 0) return;
+              event.preventDefault();
+              void addFiles(files);
+            }}
+            value={message}
+            onChange={(e) => {
+              setMessage(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+            onFocus={(e) => {
+              setInputFocused(true);
+              setCaret(e.currentTarget.selectionStart ?? 0);
+            }}
+            onBlur={() => setInputFocused(false)}
+            onKeyDown={handleKeyDown}
+            aria-expanded={slashOpen}
+            aria-autocomplete="list"
+            placeholder={placeholderText}
+            rows={1}
+            disabled={disabled}
+            className={`block min-h-11 w-full rounded-lg border border-gray-200 px-3 py-2.5 resize-none ${sm("sm:min-h-12 sm:px-4 sm:py-3")} max-h-40 overflow-y-hidden focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[#0A84FF] disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
+          />
+          <SpellcheckLayer textareaRef={textareaRef} value={message} disabled={disabled} />
+        </div>
 
         {isRecording && !disabled && (
           <button
