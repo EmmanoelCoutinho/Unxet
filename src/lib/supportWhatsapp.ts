@@ -1,11 +1,12 @@
 // Botão "Fale conosco" do topo: abre uma conversa com o WhatsApp da Unxet.
-// O número vem de VITE_UNXET_WHATSAPP (só dígitos, com DDI e DDD, ex.: 5511987654321).
-// Sem número configurado o botão não aparece.
+// Número padrão: +55 (91) 98046-6347. VITE_UNXET_WHATSAPP (só dígitos, com DDI
+// e DDD) troca o número sem mexer no código.
 
-export const UNXET_WHATSAPP = (import.meta.env.VITE_UNXET_WHATSAPP ?? "").replace(
-  /\D/g,
-  "",
-);
+const DEFAULT_UNXET_WHATSAPP = "5591980466347";
+
+export const UNXET_WHATSAPP = (
+  import.meta.env.VITE_UNXET_WHATSAPP || DEFAULT_UNXET_WHATSAPP
+).replace(/\D/g, "");
 
 export function buildSupportWhatsappUrl(
   phone: string,
