@@ -10,7 +10,7 @@
 --    (recurso "catalog"). Produtos já cadastrados no Essencial continuam no
 --    banco; só não dá para criar novos.
 --
--- Ordem de deploy: depois da 20261219000000 e ANTES das edge functions
+-- Ordem de deploy: depois da 20261224000000 e ANTES das edge functions
 -- (bot-engine) e do front.
 -- =============================================================================
 
