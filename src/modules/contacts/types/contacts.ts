@@ -12,7 +12,7 @@ export type CommercialStatus =
 export type Contact = {
   id: string;
   tenant_id: string;
-  name: string;
+  name: string | null;
   phone: string;
   email: string | null;
   avatar_url: string | null;

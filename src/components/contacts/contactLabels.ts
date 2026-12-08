@@ -3,6 +3,7 @@ import type {
   ContactChannel,
   ContactStatus,
 } from "../../modules/contacts/types/contacts";
+import { recipientLabel } from "../../modules/scheduledMessages/utils/schedule";
 
 export const channelLabels: Record<ContactChannel, string> = {
   whatsapp: "WhatsApp",
@@ -35,8 +36,12 @@ export const formatDateTime = (value: string | null) => {
   }).format(new Date(value));
 };
 
-export const getInitials = (name: string) =>
-  name
+// Cliente sem nome (ex.: criado por mensagem enviada pelo celular) aparece pelo telefone
+export const contactDisplayName = (contact: { name: string | null; phone: string | null }) =>
+  recipientLabel({ name: contact.name, phone: contact.phone ?? "" }) || "Sem nome";
+
+export const getInitials = (name: string | null | undefined) =>
+  (name ?? "")
     .split(/\s+/)
     .filter(Boolean)
     .map((part) => part[0])
