@@ -13,6 +13,8 @@ import type {
   TaskType,
 } from "../types/leads";
 import { CLOSED_VISIBLE_DAYS } from "../utils/board";
+import { AD_REFERRAL_SELECT } from "../../ads/api";
+import { mapAdReferral } from "../../ads/utils";
 import {
   attachmentFromRow,
   attachmentParams,
@@ -82,7 +84,8 @@ const DEAL_SELECT =
   "id, clinic_id, pipeline_id, stage_id, title, value, owner_user_id, source, source_conversation_id, " +
   "source_campaign_id, status, lost_reason_id, lost_note, position, stage_entered_at, closed_at, created_by, " +
   "created_at, updated_at, contact:contacts(id, name, phone, image_url), tags:deal_tags(tag_id), " +
-  "tasks:deal_tasks(id, title, due_at, done_at)";
+  "tasks:deal_tasks(id, title, due_at, done_at), " +
+  `ad_referral:ad_referrals(${AD_REFERRAL_SELECT})`;
 
 const mapDeal = (row: any): Deal => {
   const contact = Array.isArray(row.contact) ? row.contact[0] : row.contact;
@@ -103,6 +106,7 @@ const mapDeal = (row: any): Deal => {
     source: row.source,
     sourceConversationId: row.source_conversation_id,
     sourceCampaignId: row.source_campaign_id,
+    adReferral: mapAdReferral(row.ad_referral),
     status: row.status,
     lostReasonId: row.lost_reason_id,
     lostNote: row.lost_note,

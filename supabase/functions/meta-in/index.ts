@@ -5,6 +5,7 @@ import { queueInboundPush } from "../_shared/push.ts";
 import { findOutboundByMetaId } from "../_shared/metaMessageId.ts";
 import { blockIdentifiers, registerBlockedInbound } from "../_shared/contactBlock.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
+import { recordAdReferral, referralFromMetaMessaging } from "../_shared/adReferral.ts";
 const VERIFY_TOKEN = Deno.env.get("META_VERIFY_TOKEN") ?? "";
 const META_APP_SECRET = Deno.env.get("META_APP_SECRET") ?? "";
 const ALLOW_UNSIGNED_TESTS = (Deno.env.get("META_ALLOW_UNSIGNED_TESTS") ?? "false") === "true";
@@ -319,6 +320,49 @@ function findAnyOtherId(obj, avoid, depth = 0) {
     }
   }
   return null;
+}
+/**
+ * Eventos do Messenger/Instagram que só avisam o anúncio (referral sem
+ * mensagem, ou o postback do "Começar"). A conversa ainda não existe: grava
+ * pela pessoa; a primeira mensagem dela liga o anúncio à conversa.
+ */
+async function recordReferralOnlyEvents(opts) {
+  const { supabase, entry, object, metaInboxId, rid } = opts;
+  const messaging = Array.isArray(entry?.messaging) ? entry.messaging : [];
+  for (const evt of messaging){
+    if (evt?.message) continue;
+    const senderId = String(evt?.sender?.id ?? "");
+    if (!senderId || senderId === metaInboxId) continue;
+    const referral = referralFromMetaMessaging(evt);
+    if (!referral) continue;
+    const channel = detectChannel({
+      object,
+      messagingProduct: null,
+      providerMessageId: ""
+    });
+    const clinicId = await resolveClinicId({
+      supabase,
+      channel,
+      metaInboxId,
+      rid
+    });
+    if (!clinicId) continue;
+    logStep(rid, "ad_referral.pending", {
+      channel,
+      metaInboxId,
+      adId: referral.adId
+    });
+    await recordAdReferral(supabase, {
+      clinicId,
+      channel,
+      provider: "meta",
+      externalUserId: senderId,
+      contactId: null,
+      conversationId: null,
+      providerMessageId: `referral:${channel}:${senderId}:${evt?.timestamp ?? Date.now()}`,
+      referral
+    });
+  }
 }
 function normalizeFromMessagingArray(entry, object) {
   const metaInboxId = String(entry?.id ?? "");
@@ -803,6 +847,17 @@ serve(async (req)=>{
             attachmentsCount: Array.isArray(n.attachments) ? n.attachments.length : 0
           }))
       });
+      // Aviso de anúncio sem mensagem (clique no anúncio ou no "Começar"): fica
+      // guardado pela pessoa até a primeira mensagem dela ligar à conversa.
+      if (metaInboxId) {
+        await recordReferralOnlyEvents({
+          supabase,
+          entry,
+          object,
+          metaInboxId,
+          rid
+        });
+      }
       if (!metaInboxId || normalized.length === 0) continue;
       for (const e of normalized){
         const channel = e.channel;
@@ -1255,6 +1310,20 @@ serve(async (req)=>{
             attachment_id: media.attachment_id
           });
           continue;
+        }
+        // Anúncio que trouxe o cliente. Sem referral na mensagem, a RPC liga
+        // um aviso de anúncio que chegou antes, sozinho, para essa pessoa.
+        if (direction === DIRECTION_INBOUND) {
+          await recordAdReferral(supabase, {
+            clinicId,
+            channel,
+            provider: "meta",
+            externalUserId: counterpartyId,
+            contactId: contact.id,
+            conversationId: conversation.id,
+            providerMessageId: metaMessageIdFinal,
+            referral: referralFromMetaMessaging(e.raw, rawMsg)
+          });
         }
         const shouldReopen = direction === DIRECTION_INBOUND && conversation.status === STATUS_CLOSED && automationSettings.reopen_on_inbound_enabled === true;
         const conversationUpdates = {

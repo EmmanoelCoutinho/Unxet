@@ -35,6 +35,7 @@ import { CloseButton } from "../ui/CloseButton";
 import { ChatHeader } from "./ChatHeader";
 import { ConversationCampaignBanner } from "../../modules/scheduledMessages/components/ConversationCampaignBanner";
 import { ConversationDealBar } from "../../modules/leads/components/ConversationDealBar";
+import { ConversationAdBanner } from "../../modules/ads/components/ConversationAdBanner";
 import { MessageBubble } from "./MessageBubble";
 import { MessageAlbum } from "./MessageAlbum";
 import { groupAlbums } from "../../lib/messageAlbums";
@@ -1932,6 +1933,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             compact={isFloating}
           />
         )}
+
+      {conversation?.id && !conversation.isGroup && (
+        <ConversationAdBanner conversationId={conversation.id} compact={isFloating} />
+      )}
 
       {conversation?.id && hasFeature("scheduled_messages") && (
         <ConversationCampaignBanner

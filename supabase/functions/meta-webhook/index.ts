@@ -17,6 +17,7 @@ import { metaContactsText } from "../_shared/contactCard.ts";
 import { applyReaction, metaReaction } from "../_shared/messageReply.ts";
 import { blockIdentifiers, registerBlockedInbound } from "../_shared/contactBlock.ts";
 import { describeRejection, mapMetaTemplateStatus } from "../_shared/metaTemplates.ts";
+import { referralFromMetaWhatsApp } from "../_shared/adReferral.ts";
 // ---------------------------------------------------------------------------
 // ENV
 // ---------------------------------------------------------------------------
@@ -343,6 +344,8 @@ serve(async (req)=>{
       text,
       // Cliente respondeu citando uma mensagem
       replyToProviderId: message.context?.id ?? null,
+      // Veio de anúncio "Enviar mensagem" (Click to WhatsApp)
+      adReferral: referralFromMetaWhatsApp(message),
       ...mediaId ? {
         media: {
           mediaId,

@@ -47,6 +47,7 @@ import {
 } from "../modules/reports/surveyScale";
 import { buildHighlights } from "../modules/reports/insights";
 import { groupDailySeries } from "../modules/reports/series";
+import { AdsReportView } from "../modules/ads/components/AdsReportView";
 import type {
   OperationalReport,
   ReportExport,
@@ -58,8 +59,10 @@ import type {
 
 const CHANNEL_OPTIONS = ["whatsapp", "instagram", "messenger"];
 
-type Tab = Exclude<ReportType, "full">;
-const TABS: Tab[] = ["summary", "team", "sla", "satisfaction"];
+// "ads" (Anúncios) não entra na exportação: tem consulta e tela próprias
+type Tab = Exclude<ReportType, "full"> | "ads";
+const TABS: Tab[] = ["summary", "team", "sla", "satisfaction", "ads"];
+const tabLabel = (tab: Tab) => (tab === "ads" ? "Anúncios" : REPORT_TYPE_LABEL[tab]);
 
 type PresetKey = "7d" | "30d" | "thisMonth" | "lastMonth" | "custom";
 
@@ -826,17 +829,21 @@ export const ReportsPage: React.FC = () => {
               <DropdownMenu.Portal>
                 <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-72 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
                   <DropdownMenu.Label className="px-3 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-slate-400">PDF</DropdownMenu.Label>
-                  <DropdownMenu.Item className={menuItemClass} onSelect={() => handleExport(tab, "pdf")}>
-                    <FileTextIcon className="h-4 w-4 text-red-500" /> {REPORT_TYPE_LABEL[tab]}
-                  </DropdownMenu.Item>
+                  {tab !== "ads" && (
+                    <DropdownMenu.Item className={menuItemClass} onSelect={() => handleExport(tab, "pdf")}>
+                      <FileTextIcon className="h-4 w-4 text-red-500" /> {REPORT_TYPE_LABEL[tab]}
+                    </DropdownMenu.Item>
+                  )}
                   <DropdownMenu.Item className={menuItemClass} onSelect={() => handleExport("full", "pdf")}>
                     <FileTextIcon className="h-4 w-4 text-red-500" /> Relatório completo (todos)
                   </DropdownMenu.Item>
                   <DropdownMenu.Separator className="my-1 h-px bg-slate-100" />
                   <DropdownMenu.Label className="px-3 pb-1 pt-1 text-xs font-medium uppercase tracking-wide text-slate-400">Planilha (CSV)</DropdownMenu.Label>
-                  <DropdownMenu.Item className={menuItemClass} onSelect={() => handleExport(tab, "csv")}>
-                    <FileSpreadsheetIcon className="h-4 w-4 text-emerald-600" /> {REPORT_TYPE_LABEL[tab]}
-                  </DropdownMenu.Item>
+                  {tab !== "ads" && (
+                    <DropdownMenu.Item className={menuItemClass} onSelect={() => handleExport(tab, "csv")}>
+                      <FileSpreadsheetIcon className="h-4 w-4 text-emerald-600" /> {REPORT_TYPE_LABEL[tab]}
+                    </DropdownMenu.Item>
+                  )}
                   <DropdownMenu.Item className={menuItemClass} onSelect={() => handleExport("full", "csv")}>
                     <FileSpreadsheetIcon className="h-4 w-4 text-emerald-600" /> Relatório completo (todos)
                   </DropdownMenu.Item>
@@ -948,12 +955,14 @@ export const ReportsPage: React.FC = () => {
                 tab === key ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"
               }`}
             >
-              {REPORT_TYPE_LABEL[key]}
+              {tabLabel(key)}
             </button>
           ))}
         </nav>
 
-        {report.isError ? (
+        {tab === "ads" ? (
+          filters ? <AdsReportView clinicId={filters.clinicId} start={filters.start} end={filters.end} /> : null
+        ) : report.isError ? (
           <section className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
             <p className="font-medium">Erro ao carregar o relatório</p>
             <p className="text-sm">{report.error instanceof Error ? report.error.message : "Tente novamente."}</p>
