@@ -204,6 +204,20 @@ export const PhonePreview = ({
                     </div>
                   );
                 }
+                if (stage.kind === "catalog") {
+                  return (
+                    <div key={i} className="flex flex-col gap-2">
+                      <div className={bubble + " self-start rounded-tl-none bg-white"}>
+                        {stage.message.trim() ||
+                          "Veja nossos produtos e escolha um para receber as fotos e os detalhes:"}
+                        {"\n\n1 - Produto (R$ 0,00)\n2 - ..."}
+                      </div>
+                      <div className="self-center rounded-lg bg-[#E1F0FF] px-2.5 py-1 text-center text-[11px] font-medium text-[#1B4B82]">
+                        Lista os produtos ativos do Catálogo e manda as fotos do escolhido
+                      </div>
+                    </div>
+                  );
+                }
                 const opts = optionsOf(state, stage.id).slice(0, BOT_MENU_MAX_OPTIONS);
                 return (
                   <div key={i} className="flex max-w-[88%] flex-col gap-1 self-start">

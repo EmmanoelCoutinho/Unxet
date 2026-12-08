@@ -76,6 +76,34 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
     kind: "new",
+    text: "Catálogo: cadastre seus produtos com nome, preço, descrição e até 10 fotos, e encontre qualquer um pela busca. Fica no menu, em Vendas e marketing.",
+  },
+  {
+    kind: "new",
+    text: "Bots: a nova etapa \"Catálogo\" mostra a lista de produtos ao cliente e envia as fotos, o preço e a descrição do que ele escolher.",
+  },
+  {
+    kind: "new",
+    text: "Assistente de IA: com a opção \"Pode mostrar o Catálogo\" na etapa de IA do bot, a IA procura os produtos, informa o preço e manda as fotos na conversa.",
+  },
+  {
+    kind: "new",
+    text: "Conversas: \"Produto\" no botão de anexos envia ao cliente as fotos de um produto do Catálogo, com nome, preço e descrição. No cadastro, o preço é digitado só com números e já aparece em reais.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA lembra o nome do cliente: quando ele diz como se chama, nos próximos atendimentos a IA chama o cliente pelo nome sem perguntar de novo. O nome no cadastro continua sendo o que a equipe escolheu, e o nome editado pela equipe na Carteira de clientes também vale para a IA.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA recebe um resumo dos atendimentos anteriores do cliente, para dar continuidade sem perguntar de novo o que ele já contou.",
+  },
+  {
+    kind: "improved",
+    text: "Assistente de IA lembra do atendimento inteiro, até o limite de respostas por atendimento configurado, em vez de só das últimas mensagens.",
+  },
+  {
+    kind: "new",
     text: "Botão \"Fale conosco\" no topo: abre uma conversa no WhatsApp com a equipe da Unxet, com a mensagem já pronta.",
   },
 ];

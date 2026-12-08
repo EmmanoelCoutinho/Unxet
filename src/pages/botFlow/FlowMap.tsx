@@ -1,4 +1,4 @@
-import { PlusIcon, SparklesIcon } from "lucide-react";
+import { PlusIcon, PackageIcon, SparklesIcon } from "lucide-react";
 import {
   buildFlowTree,
   isStageIncomplete,
@@ -97,6 +97,11 @@ export const FlowMap = ({
                     <span className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-violet-700">
                       <SparklesIcon className="h-3 w-3" />
                       IA
+                    </span>
+                  ) : stage.kind === "catalog" ? (
+                    <span className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-blue-700">
+                      <PackageIcon className="h-3 w-3" />
+                      Catálogo
                     </span>
                   ) : (
                     <span className="whitespace-nowrap text-xs text-slate-500">

@@ -86,6 +86,36 @@ describe("fromRows", () => {
   });
 });
 
+describe("etapa Catálogo", () => {
+  const catalog = fromRows(
+    [{ ...node("s1", "root", 1), node_type: "catalog", message: "", ai_handoff_department_id: "d", ai_catalog_enabled: true }],
+    {},
+  );
+
+  it("é lida do banco e gravada com o setor, sem as opções da IA", () => {
+    expect(catalog.stages[0].kind).toBe("catalog");
+    expect(toStageColumns(catalog.stages[0])).toMatchObject({
+      node_type: "catalog",
+      ai_handoff_department_id: "d",
+      ai_instructions: null,
+      ai_agenda_enabled: false,
+      ai_funnel_enabled: false,
+      ai_catalog_enabled: false,
+    });
+  });
+
+  it("funciona sem mensagem nem botões", () => {
+    expect(isStageIncomplete(catalog, catalog.stages[0])).toBe(false);
+  });
+
+  it("chave do catálogo na etapa de IA é gravada e conta como alteração", () => {
+    const ai = fromRows([{ ...node("s1", "root", 1), node_type: "ai", ai_catalog_enabled: true }], {});
+    expect(toStageColumns(ai.stages[0]).ai_catalog_enabled).toBe(true);
+    const off = { ...ai, stages: [{ ...ai.stages[0], aiCatalog: false }] };
+    expect(countChanges(ai, off)).toBe(1);
+  });
+});
+
 describe("toOptionColumns", () => {
   it("numera pela posição", () => {
     const cols = toOptionColumns(option({}), 2, "s1", identity);

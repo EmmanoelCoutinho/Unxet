@@ -10,12 +10,21 @@
 -- vão os pagamentos dos clientes.
 --
 -- Ordem de deploy: aplique ANTES do front.
+--
+-- Versão: entrou na produção como 20261215000000_pix_keys pelo hotfix #262,
+-- mas a develop já tinha a 20261215000000_product_catalog. Renomeada para
+-- 20261218000000 (depois das migrations da develop). Pode rodar de novo sem
+-- efeito: tudo é "if not exists" / "create or replace".
+-- Na produção, antes do lançamento que trouxer o catálogo, rode uma vez:
+--   supabase migration repair --status reverted 20261215000000 --linked
+-- para a 20261215000000 voltar a ser o product_catalog.
 -- =============================================================================
 
 begin;
 
 -- -----------------------------------------------------------------------------
--- 1. Permissão nova no catálogo (mesma lista de src/modules/roles/permissions.ts)
+-- 1. Permissão nova no catálogo (mesma lista de src/modules/roles/permissions.ts,
+--    com a catalog.manage da 20261215000000_product_catalog)
 -- -----------------------------------------------------------------------------
 create or replace function public.clinic_permission_catalog()
 returns text[]
@@ -35,6 +44,7 @@ as $$
     'leads.all',
     'campaigns.all',
     'meta_templates.create',
+    'catalog.manage',
     'agenda.manage',
     'bots.manage',
     'ai.manage',
