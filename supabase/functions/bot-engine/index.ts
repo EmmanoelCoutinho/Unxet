@@ -4,7 +4,7 @@ import { timingSafeEqual } from "../_shared/security.ts";
 import { clinicHasFeature } from "../_shared/plan.ts";
 import { classifyUnmatchedInput } from "../_shared/botInput.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
-import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildSystemPrompt, remainingQuietMs } from "../_shared/aiAssistant.ts";
+import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildSystemPrompt, guardAiReply, remainingQuietMs } from "../_shared/aiAssistant.ts";
 import { runInBackground } from "../_shared/transcription.ts";
 import { FUNNEL_PROMPT, FUNNEL_TOOLS, FUNNEL_TOOL_ADD, ensureOpenDeal } from "../_shared/funnel.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
@@ -1494,6 +1494,8 @@ async function recordAiTokens(supabase, clinicId, usage) {
     ...turns
   ];
   const agendaLog = [];
+  // Resultados das ferramentas (agenda): links que vierem daqui valem
+  const toolResultTexts = [];
   let response;
   for(let round = 0;; round++){
     try {
@@ -1552,6 +1554,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
           conversation_bot_session_id: session.id
         });
       }
+      toolResultTexts.push(typeof outcome.result === "string" ? outcome.result : JSON.stringify(outcome.result ?? ""));
       results.push({
         type: "tool_result",
         tool_use_id: call.id,
@@ -1582,7 +1585,26 @@ async function recordAiTokens(supabase, clinicId, usage) {
   if (response.stop_reason === "refusal") {
     return handoff("ai_refusal", AI_TRANSFER_TEXT);
   }
-  const text = response.content.filter((block)=>block.type === "text").map((block)=>block.text).join("\n").trim();
+  const rawText = response.content.filter((block)=>block.type === "text").map((block)=>block.text).join("\n").trim();
+  // Conferência em código (prompt injection): não vaza o funcionamento interno
+  // e só manda links que a empresa escreveu ou que vieram das ferramentas
+  const guarded = rawText ? guardAiReply({
+    text: rawText,
+    // Fora: o texto dinâmico (data e hora), que não traz links da empresa
+    allowedSource: [
+      system,
+      ...toolResultTexts
+    ].join("\n"),
+    toolNames: tools.map((tool)=>tool.name)
+  }) : null;
+  if (guarded && (guarded.blocked || guarded.removedLinks.length > 0)) {
+    logStep("ai_reply_guarded", {
+      conversationId,
+      reason: guarded.reason ?? "links_removed",
+      removedLinks: guarded.removedLinks.length
+    });
+  }
+  const text = guarded?.text ?? "";
   const toolUse = response.content.find((block)=>block.type === "tool_use" && !isActionTool(block.name));
   if (toolUse?.name === AI_TOOL_TRANSFER) {
     const summary = typeof toolUse.input?.motivo === "string" ? toolUse.input.motivo : null;

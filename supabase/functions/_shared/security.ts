@@ -69,6 +69,23 @@ export const getAuthenticatedUser = async (req: Request) => {
   return data.user;
 };
 
+/**
+ * A sessão passou pela verificação em duas etapas (aal2)? Lê o claim do JWT do
+ * header Authorization. Chame depois de getAuthenticatedUser, que já validou a
+ * assinatura do token no Auth.
+ */
+export const hasMfaSession = (req: Request) => {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^bearer\s+/i, "");
+  const payload = token.split(".")[1];
+  if (!payload) return false;
+  try {
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(payload.length / 4) * 4, "="));
+    return JSON.parse(json)?.aal === "aal2";
+  } catch {
+    return false;
+  }
+};
+
 /** Retorna o vínculo do usuário com a clínica (ou null se não pertencer). */
 export const getClinicMembership = async (
   admin,
