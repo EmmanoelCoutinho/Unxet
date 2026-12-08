@@ -74,6 +74,10 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
  */
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
+  {
+    kind: "new",
+    text: "Botão \"Fale conosco\" no topo: abre uma conversa no WhatsApp com a equipe da Unxet, com a mensagem já pronta.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
