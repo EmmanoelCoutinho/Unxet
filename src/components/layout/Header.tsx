@@ -1,6 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Building2Icon, MenuIcon } from "lucide-react";
+import { Building2Icon, MenuIcon, MessageCircleIcon } from "lucide-react";
 import logo from "../../assets/logo-unxet.png";
 import { useAuth } from "../../contexts/AuthContext";
 import { useClinic } from "../../contexts/ClinicContext";
@@ -14,6 +14,10 @@ import {
   formatReleaseDate,
 } from "../../modules/changelog/releases";
 import { APP_ENVIRONMENT, IS_PRODUCTION } from "../../lib/environment";
+import {
+  UNXET_WHATSAPP,
+  buildSupportWhatsappUrl,
+} from "../../lib/supportWhatsapp";
 
 function getInitials(name: string) {
   return name
@@ -41,6 +45,10 @@ export const Header = () => {
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
   const internalUnread = useInternalUnreadTotal();
   const isAdmin = profile?.role === "admin";
+  const supportUrl = useMemo(
+    () => buildSupportWhatsappUrl(UNXET_WHATSAPP, clinic?.name),
+    [clinic?.name],
+  );
 
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -110,6 +118,19 @@ export const Header = () => {
               <Building2Icon className="h-4 w-4 flex-shrink-0 text-[#0A84FF]" />
               <span className="truncate">{clinic.name}</span>
             </span>
+          )}
+          {supportUrl && (
+            <a
+              href={supportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex flex-shrink-0 items-center gap-1.5 rounded-full bg-[#25D366] p-2 text-sm font-semibold text-white transition hover:brightness-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#25D366] focus:ring-offset-2 sm:px-3.5 sm:py-1.5"
+              title="Fale com a Unxet pelo WhatsApp"
+              aria-label="Fale conosco pelo WhatsApp"
+            >
+              <MessageCircleIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">Fale conosco</span>
+            </a>
           )}
           <NotificationBell userId={profile?.user_id} />
           <button

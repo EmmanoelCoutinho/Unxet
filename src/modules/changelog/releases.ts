@@ -102,6 +102,10 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     kind: "improved",
     text: "Assistente de IA lembra do atendimento inteiro, até o limite de respostas por atendimento configurado, em vez de só das últimas mensagens.",
   },
+  {
+    kind: "new",
+    text: "Botão \"Fale conosco\" no topo: abre uma conversa no WhatsApp com a equipe da Unxet, com a mensagem já pronta.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [

@@ -7,6 +7,7 @@ import {
   Lock,
   Pencil,
   RefreshCw,
+  Send,
   Trash2,
   Wrench,
   X,
@@ -59,6 +60,7 @@ import { WhatsappAddonField } from "../components/WhatsappAddonField";
 import { ImplementationDialog } from "../components/ImplementationDialog";
 import { IMPLEMENTATION_LONG_DAYS, implementationDays } from "../lib/implementation";
 import { ExtraAttendantsField } from "../components/ExtraAttendantsField";
+import { PendingInvitesDialog } from "../components/PendingInvitesDialog";
 
 const STATUSES = Object.keys(
   SUBSCRIPTION_STATUS_LABELS,
@@ -1061,6 +1063,7 @@ type Dialog =
   | { kind: "payment"; clinic: SubscriberRow }
   | { kind: "history"; clinic: SubscriberRow }
   | { kind: "implementation"; clinic: SubscriberRow }
+  | { kind: "invites"; clinic: SubscriberRow }
   | { kind: "delete"; clinic: SubscriberRow };
 
 export const SubscribersPage: React.FC = () => {
@@ -1324,6 +1327,18 @@ export const SubscribersPage: React.FC = () => {
                         <Wrench className="h-4 w-4" />
                         Implantação
                       </Button>
+                      {clinic.pending_invites > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDialog({ kind: "invites", clinic })}
+                          className="inline-flex items-center gap-1.5"
+                          title="Reenviar o link de convite"
+                        >
+                          <Send className="h-4 w-4" />
+                          Convites ({clinic.pending_invites})
+                        </Button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setDialog({ kind: "delete", clinic })}
@@ -1499,6 +1514,19 @@ export const SubscribersPage: React.FC = () => {
           onClose={() => setDialog(null)}
         >
           <ImplementationDialog
+            clinic={dialog.clinic}
+            onClose={() => setDialog(null)}
+            onChanged={reload}
+          />
+        </Modal>
+      )}
+      {dialog?.kind === "invites" && (
+        <Modal
+          title={dialog.clinic.name}
+          subtitle="Convites pendentes"
+          onClose={() => setDialog(null)}
+        >
+          <PendingInvitesDialog
             clinic={dialog.clinic}
             onClose={() => setDialog(null)}
             onChanged={reload}
