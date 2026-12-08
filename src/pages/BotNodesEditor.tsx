@@ -534,7 +534,11 @@ export const BotNodesEditor = ({
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      disabled={!editable || (kind === "ai" && !aiContracted)}
+                      disabled={
+                        !editable ||
+                        (kind === "ai" && !aiContracted) ||
+                        (kind === "catalog" && !catalogOn)
+                      }
                       onClick={() => handleChangeKind(kind)}
                       className={[
                         "flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[13px] font-semibold transition disabled:cursor-not-allowed",
@@ -549,6 +553,14 @@ export const BotNodesEditor = ({
                   );
                 })}
               </div>
+
+            {current.kind === "catalog" && !catalogOn ? (
+              <p className="rounded-lg bg-orange-50 px-3 py-2 text-[13px] text-orange-800">
+                O Catálogo não faz parte do seu plano: quando o cliente chegar
+                nesta etapa, a conversa vai direto para a equipe. Troque o tipo
+                da etapa.
+              </p>
+            ) : null}
 
             {current.kind === "ai" && !aiContracted ? (
               <p className="rounded-lg bg-orange-50 px-3 py-2 text-[13px] text-orange-800">
@@ -623,10 +635,15 @@ export const BotNodesEditor = ({
               {(catalogOn || current.aiCatalog) && (
               <Toggle
                 checked={current.aiCatalog}
-                disabled={!editable}
+                // Fora do plano só dá para desligar (ligada, a IA não recebe o catálogo)
+                disabled={!editable || (!catalogOn && !current.aiCatalog)}
                 onChange={(checked) => updateStage({ aiCatalog: checked })}
                 label="Pode mostrar o Catálogo"
-                helper="A IA procura os produtos ativos do Catálogo, informa preço e descrição e manda as fotos ao cliente."
+                helper={
+                  catalogOn
+                    ? "A IA procura os produtos ativos do Catálogo, informa preço e descrição e manda as fotos ao cliente."
+                    : "O Catálogo não faz parte do seu plano: a IA não mostra produtos. Desligue esta opção."
+                }
               />
               )}
               <Toggle
