@@ -1,3 +1,12 @@
+-- Cópia da 20261215000000 (igual à da produção), para rodar também na develop, que
+-- gravou outra migration nessa versão. Na produção roda de novo sem efeito.
+-- Versões 20261215 a 20261223: a produção e a develop gravaram migrations
+-- diferentes nas versões 20261215, 20261216 e 20261217 (hotfixes da main x
+-- features da develop). O CLI compara só a versão, então as da main ganharam
+-- cópias em 20261218 a 20261220 (para rodarem também na develop) e as da
+-- develop foram para 20261221 (MFA do painel), 20261222 (catálogo) e
+-- 20261223 (memória da IA). Todas podem rodar de novo sem efeito.
+
 -- =============================================================================
 -- Chaves Pix da empresa
 --
@@ -10,21 +19,12 @@
 -- vão os pagamentos dos clientes.
 --
 -- Ordem de deploy: aplique ANTES do front.
---
--- Versão: entrou na produção como 20261215000000_pix_keys pelo hotfix #262,
--- mas a develop já tinha a 20261215000000_product_catalog. Renomeada para
--- 20261218000000 (depois das migrations da develop). Pode rodar de novo sem
--- efeito: tudo é "if not exists" / "create or replace".
--- Na produção, antes do lançamento que trouxer o catálogo, rode uma vez:
---   supabase migration repair --status reverted 20261215000000 --linked
--- para a 20261215000000 voltar a ser o product_catalog.
 -- =============================================================================
 
 begin;
 
 -- -----------------------------------------------------------------------------
--- 1. Permissão nova no catálogo (mesma lista de src/modules/roles/permissions.ts,
---    com a catalog.manage da 20261215000000_product_catalog)
+-- 1. Permissão nova no catálogo (mesma lista de src/modules/roles/permissions.ts)
 -- -----------------------------------------------------------------------------
 create or replace function public.clinic_permission_catalog()
 returns text[]
@@ -44,7 +44,6 @@ as $$
     'leads.all',
     'campaigns.all',
     'meta_templates.create',
-    'catalog.manage',
     'agenda.manage',
     'bots.manage',
     'ai.manage',

@@ -11,7 +11,7 @@ import type { User } from "@supabase/supabase-js";
 import { adminSupabase } from "../lib/adminSupabaseClient";
 
 /**
- * Segunda etapa do login do painel (app autenticador, migration 20261217000000):
+ * Segunda etapa do login do painel (app autenticador, migration 20261221000000):
  * - verify: a pessoa já tem o app cadastrado, só digita o código;
  * - enroll: primeira vez, mostra o QR Code para cadastrar e confirma com o código.
  */
