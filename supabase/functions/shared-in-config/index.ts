@@ -28,6 +28,7 @@ import { isLateInbound, unansweredSince } from "../_shared/lateInbound.ts";
 import { isClinicStickerPath } from "../_shared/stickerStore.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
 import { storageFileName } from "../_shared/storageFileName.ts";
+import { recordAdReferral } from "../_shared/adReferral.ts";
 // ---------------------------------------------------------------------------
 // Env
 // ---------------------------------------------------------------------------
@@ -357,6 +358,20 @@ serve(async (req)=>{
     if (!insertedMsg?.id) {
       return new Response("Message insert failed", {
         status: 500
+      });
+    }
+    // ── Anúncio que trouxe o cliente (antes do bot: o cartão criado por ele
+    // já nasce com a origem) ─────────────────────────────────────────────
+    if (payload.adReferral && !group && contact?.id) {
+      await recordAdReferral(supabase, {
+        clinicId,
+        channel: CHANNEL_WHATSAPP,
+        provider: provider === "evolution" ? "evolution" : "meta",
+        externalUserId: waId ?? null,
+        contactId: contact.id,
+        conversationId: conversation.id,
+        providerMessageId: providerMessageId ?? null,
+        referral: payload.adReferral
       });
     }
     // ── 9. Atualização da conversa ────────────────────────────────────────

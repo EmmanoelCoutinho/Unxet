@@ -76,6 +76,10 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
     kind: "new",
+    text: "Origem dos anúncios: quando o cliente chega por um anúncio do Facebook ou do Instagram que abre o WhatsApp, o Instagram ou o Messenger, a conversa mostra \"Veio do anúncio\" com o nome dele, e a negociação criada no funil guarda o anúncio. Em Relatórios, a aba Anúncios mostra leads, negociações, vendas, conversão e valor ganho de cada anúncio.",
+  },
+  {
+    kind: "new",
     text: "Logo da empresa: em Configurações > Dados da empresa, o administrador envia a logo, que aparece ao lado do nome da empresa no topo do app para toda a equipe.",
   },
   {

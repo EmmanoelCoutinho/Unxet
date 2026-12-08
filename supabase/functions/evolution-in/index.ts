@@ -35,6 +35,7 @@ import { decryptSecretEdit, extractMessageEdit, extractSecretEdit, originalMessa
 import { stickerExists, stickerStoragePath } from "../_shared/stickerStore.ts";
 import { decryptPollVote, extractPollUpdate, normalizeJids, pollDefinition } from "../_shared/pollVote.ts";
 import { isProtocolOnlyMessage, isViewOnceMedia, mediaFilename, mediaMimeType, parseEvolutionContent, unwrapEvolutionMessage } from "../_shared/evolutionContent.ts";
+import { referralFromEvolution } from "../_shared/adReferral.ts";
 // ---------------------------------------------------------------------------
 // Env
 // ---------------------------------------------------------------------------
@@ -954,6 +955,8 @@ async function handleWebhook(req) {
       text,
       // Cliente respondeu citando uma mensagem
       replyToProviderId: evolutionQuotedId(data),
+      // Veio de anúncio (nem sempre a conexão por QR informa)
+      adReferral: group || isRecovered ? null : referralFromEvolution(data) ?? referralFromEvolution(body?.data),
       ...media ? {
         media
       } : {},

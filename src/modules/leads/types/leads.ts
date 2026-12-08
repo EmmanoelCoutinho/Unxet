@@ -1,5 +1,6 @@
 // Funil de vendas: funis, etapas e negociações (cartões do Kanban)
 import type { ScheduledAttachment } from "../../scheduledMessages/utils/attachment";
+import type { AdReferralSummary } from "../../ads/types";
 
 export type StageKind = "open" | "won" | "lost";
 export type DealStatus = StageKind;
@@ -57,6 +58,8 @@ export type Deal = {
   source: DealSource;
   sourceConversationId: string | null;
   sourceCampaignId: string | null;
+  // Anúncio da Meta que trouxe o cliente (últimos 30 dias antes do cartão)
+  adReferral: AdReferralSummary | null;
   status: DealStatus;
   lostReasonId: string | null;
   lostNote: string | null;
