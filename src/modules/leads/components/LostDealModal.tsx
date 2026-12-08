@@ -63,6 +63,8 @@ export const LostDealModal: React.FC<{
             Observação <span className="font-normal text-slate-400">(opcional)</span>
           </label>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id="lost-note"
             value={note}
             maxLength={500}

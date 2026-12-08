@@ -277,6 +277,8 @@ const OptionRow = ({
             Aviso antes de transferir · opcional
           </label>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id={`${ids}-reply`}
             rows={2}
             value={o.reply}
@@ -295,6 +297,8 @@ const OptionRow = ({
           {o.tagId ? "Resposta · opcional" : "Resposta"}
         </label>
         <textarea
+          spellCheck
+          lang="pt-BR"
           id={`${ids}-reply`}
           rows={3}
           value={o.reply}
@@ -312,6 +316,8 @@ const OptionRow = ({
           Despedida · opcional
         </label>
         <textarea
+          spellCheck
+          lang="pt-BR"
           id={`${ids}-reply`}
           rows={2}
           value={o.reply}

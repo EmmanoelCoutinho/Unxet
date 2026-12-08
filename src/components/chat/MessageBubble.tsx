@@ -1175,6 +1175,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 O cliente vê o texto novo com a marca "Editada". O WhatsApp só permite editar até 15 minutos depois do envio.
               </Dialog.Description>
               <textarea
+                spellCheck
+                lang="pt-BR"
                 value={editDraft}
                 onChange={(event) => setEditDraft(event.target.value)}
                 onKeyDown={(event) => {

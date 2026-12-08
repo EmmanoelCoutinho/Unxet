@@ -291,6 +291,8 @@ export const QuickMessagesPage: React.FC = () => {
                     Mensagem
                   </label>
                   <textarea
+                    spellCheck
+                    lang="pt-BR"
                     value={draftMessage}
                     onChange={(event) => setDraftMessage(event.target.value)}
                     rows={6}

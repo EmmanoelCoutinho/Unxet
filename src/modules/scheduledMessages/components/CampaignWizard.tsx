@@ -650,6 +650,8 @@ const MessageStep: React.FC<{
             </span>
           </div>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id="campaign-message"
             ref={ref}
             value={message}

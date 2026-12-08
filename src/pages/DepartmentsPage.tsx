@@ -977,6 +977,8 @@ export const DepartmentsPage: React.FC = () => {
                   Descrição
                 </label>
                 <textarea
+                  spellCheck
+                  lang="pt-BR"
                   value={formValues.description}
                   onChange={(event) =>
                     setFormValues((prev) => ({

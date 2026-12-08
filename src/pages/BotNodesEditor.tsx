@@ -587,6 +587,8 @@ export const BotNodesEditor = ({
                 </p>
               ) : null}
               <textarea
+                spellCheck
+                lang="pt-BR"
                 id="stage-message"
                 rows={3}
                 value={current.message}
@@ -621,6 +623,8 @@ export const BotNodesEditor = ({
                   .
                 </p>
                 <textarea
+                  spellCheck
+                  lang="pt-BR"
                   id="stage-ai-instructions"
                   rows={4}
                   maxLength={4000}
