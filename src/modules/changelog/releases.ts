@@ -76,6 +76,10 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
     kind: "new",
+    text: "Logo da empresa: em Configurações > Dados da empresa, o administrador envia a logo, que aparece ao lado do nome da empresa no topo do app para toda a equipe.",
+  },
+  {
+    kind: "new",
     text: "Segmento da empresa: em Dados da empresa, escolha Imobiliária, Veículos, Moda e roupas ou Outro. Na imobiliária, o Catálogo vira Imóveis, com venda ou aluguel, tipo, quartos, vagas, área, condomínio, IPTU e localização; em veículos, marca, modelo, ano, quilometragem e câmbio; em moda, tamanhos e cores.",
   },
   {

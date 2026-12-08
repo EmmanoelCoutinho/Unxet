@@ -38,6 +38,8 @@ type Clinic = {
   state?: string | null;
   // Segmento: define os campos do Catálogo (catalogSegments.ts)
   segment?: string | null;
+  // Caminho no bucket company-logos (companyLogo.ts)
+  logo_path?: string | null;
 };
 
 type ClinicMembership = {
