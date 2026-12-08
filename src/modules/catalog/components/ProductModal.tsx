@@ -146,6 +146,8 @@ export const ProductModal: React.FC<{
             Descrição <span className="font-normal text-slate-400">(opcional)</span>
           </label>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id="product-description"
             rows={3}
             maxLength={DESCRIPTION_MAX}

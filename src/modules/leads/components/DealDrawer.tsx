@@ -968,6 +968,8 @@ const MessagesTab: React.FC<{
       {formOpen ? (
         <form onSubmit={submit} className="space-y-3 rounded-2xl border border-blue-200 bg-white p-4 ring-4 ring-blue-50">
           <textarea
+            spellCheck
+            lang="pt-BR"
             autoFocus
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -1117,6 +1119,8 @@ const HistoryTab: React.FC<{
     <div className="space-y-4">
       <form onSubmit={add} className="rounded-2xl border border-slate-200 bg-white p-3">
         <textarea
+          spellCheck
+          lang="pt-BR"
           value={note}
           onChange={(event) => setNote(event.target.value)}
           rows={2}

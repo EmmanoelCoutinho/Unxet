@@ -91,6 +91,8 @@ export const BlockContactModal: React.FC<{
             Motivo <span className="font-normal text-slate-400">(opcional)</span>
           </label>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id="block-reason"
             autoFocus={!byNumber}
             value={reason}

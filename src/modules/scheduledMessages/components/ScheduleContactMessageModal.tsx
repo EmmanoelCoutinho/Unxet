@@ -162,6 +162,8 @@ export const ScheduleContactMessageModal: React.FC<{
             </span>
           </div>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id="contact-msg"
             ref={textRef}
             autoFocus

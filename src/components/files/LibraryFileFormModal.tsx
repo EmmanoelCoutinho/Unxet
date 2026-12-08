@@ -215,6 +215,8 @@ export const LibraryFileFormModal: React.FC<Props> = ({
               Descrição <span className="font-normal text-slate-400">(opcional)</span>
             </label>
             <textarea
+              spellCheck
+              lang="pt-BR"
               id="library-file-description"
               value={description}
               maxLength={500}

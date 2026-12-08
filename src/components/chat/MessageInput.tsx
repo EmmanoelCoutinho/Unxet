@@ -1545,6 +1545,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         </div>
 
         <textarea
+          spellCheck
+          lang="pt-BR"
+          autoCapitalize="sentences"
+          autoCorrect="on"
           ref={textareaRef}
           // Colar uma imagem (Ctrl+V) anexa em vez de enviar
           onPaste={(event) => {

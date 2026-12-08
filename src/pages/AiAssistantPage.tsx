@@ -368,6 +368,8 @@ export const AiAssistantPage: React.FC = () => {
                 max={AI_SETTINGS_LIMITS.business_info}
               >
                 <textarea
+                  spellCheck
+                  lang="pt-BR"
                   id="ai-business"
                   rows={8}
                   value={form.business_info}
@@ -385,6 +387,8 @@ export const AiAssistantPage: React.FC = () => {
                 max={AI_SETTINGS_LIMITS.faq}
               >
                 <textarea
+                  spellCheck
+                  lang="pt-BR"
                   id="ai-faq"
                   rows={8}
                   value={form.faq}
@@ -402,6 +406,8 @@ export const AiAssistantPage: React.FC = () => {
                 max={AI_SETTINGS_LIMITS.rules}
               >
                 <textarea
+                  spellCheck
+                  lang="pt-BR"
                   id="ai-rules"
                   rows={5}
                   value={form.rules}

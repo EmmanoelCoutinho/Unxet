@@ -19,6 +19,8 @@ export const Textarea: React.FC<TextareaProps> = ({
         </label>
       ) : null}
       <textarea
+        spellCheck
+        lang="pt-BR"
         className={[
           "w-full px-3 py-2 border border-gray-200 rounded-lg",
           "focus:outline-none focus:ring-2 focus:ring-[#0A84FF] focus:border-transparent",

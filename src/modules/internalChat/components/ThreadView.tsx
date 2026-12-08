@@ -540,6 +540,8 @@ export const ThreadView: React.FC<ThreadViewProps> = ({
               <StickerIcon className="h-5 w-5" />
             </button>
             <textarea
+              spellCheck
+              lang="pt-BR"
               ref={textareaRef}
               value={text}
               onChange={(event) => setText(event.target.value)}
