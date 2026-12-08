@@ -4,7 +4,8 @@
  * resend-invite — reenvia o e-mail de convite para um atendente que ainda não
  * aceitou (ex.: o link expirou).
  *
- * - Somente administradores da clínica podem reenviar.
+ * - Somente administradores da clínica ou da plataforma (painel da Unxet)
+ *   podem reenviar.
  * - Só funciona para quem ainda não definiu a senha (accepted_at nulo, mantido
  *   por trigger em auth.users); para quem já aceitou, o caminho é o
  *   "Esqueci minha senha".
@@ -15,7 +16,11 @@
  */
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { getAuthenticatedUser, getClinicMembership } from "../_shared/security.ts";
+import {
+  getAuthenticatedUser,
+  getClinicMembership,
+  hasMfaSession,
+} from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -65,10 +70,28 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
+    // Administrador da empresa ou da plataforma (painel da Unxet, ex.: o
+    // primeiro usuário nunca aceitou e ninguém da empresa consegue reenviar)
     const requesterMembership = await getClinicMembership(admin, requester.id, clinicId);
     if (!requesterMembership || requesterMembership.role !== "admin") {
-      log("forbidden_not_admin", { requesterId: requester.id, clinicId });
-      return json(403, { error: "Forbidden" });
+      const { data: platformAdmin, error: platformErr } = await admin
+        .from("platform_admins")
+        .select("user_id")
+        .eq("user_id", requester.id)
+        .maybeSingle();
+      if (platformErr) {
+        log("platform_admin_check_failed", { error: platformErr.message });
+        return json(500, { error: platformErr.message });
+      }
+      if (!platformAdmin) {
+        log("forbidden_not_admin", { requesterId: requester.id, clinicId });
+        return json(403, { error: "Forbidden" });
+      }
+      // Painel só com verificação em duas etapas (migration 20261221000000)
+      if (!hasMfaSession(req)) {
+        log("forbidden_mfa_required", { requesterId: requester.id });
+        return json(403, { error: "mfa_required" });
+      }
     }
 
     const { data: target, error: targetErr } = await admin

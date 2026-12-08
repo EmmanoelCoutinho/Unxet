@@ -66,7 +66,7 @@ serve(async (req) => {
       log("forbidden_not_platform_admin", { requesterId: requester.id });
       return json(403, { error: "Forbidden" });
     }
-    // Painel só com verificação em duas etapas (migration 20261217000000)
+    // Painel só com verificação em duas etapas (migration 20261221000000)
     if (!hasMfaSession(req)) {
       log("forbidden_mfa_required", { requesterId: requester.id });
       return json(403, { error: "mfa_required" });
