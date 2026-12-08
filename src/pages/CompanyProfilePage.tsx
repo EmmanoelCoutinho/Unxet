@@ -1,6 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
-import { Building2Icon, ChevronDownIcon } from "lucide-react";
+import { Building2Icon, ChevronDownIcon, ImagePlusIcon, Trash2Icon } from "lucide-react";
+import { CompanyLogo } from "../components/layout/CompanyBadge";
+import {
+  COMPANY_LOGO_ACCEPT,
+  companyLogoSourceError,
+  removeCompanyLogo,
+  uploadCompanyLogo,
+} from "../lib/companyLogo";
 import { useClinic } from "../contexts/ClinicContext";
 import { supabase } from "../lib/supabaseClient";
 import { Button } from "../components/ui/Button";
@@ -21,6 +28,112 @@ import {
   type CompanyProfileErrors,
 } from "../lib/companyProfile";
 import { SEGMENTS, segmentInfo } from "../../supabase/functions/_shared/catalogSegments.ts";
+
+type CompanyLogoFieldProps = {
+  clinicId: string | null;
+  logoPath: string | null;
+  name: string;
+  disabled?: boolean;
+  onChanged: () => Promise<void>;
+};
+
+// A logo é salva na hora (não depende do "Salvar dados")
+const CompanyLogoField: React.FC<CompanyLogoFieldProps> = ({
+  clinicId,
+  logoPath,
+  name,
+  disabled,
+  onChanged,
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
+
+  const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !clinicId) return;
+    const problem = companyLogoSourceError(file);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setBusy("upload");
+    try {
+      await uploadCompanyLogo(clinicId, file, logoPath);
+      await onChanged();
+      toast.success("Logo salva.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível salvar a logo.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRemove = async () => {
+    if (!clinicId || !logoPath) return;
+    setBusy("remove");
+    try {
+      await removeCompanyLogo(clinicId, logoPath);
+      await onChanged();
+      toast.success("Logo removida.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível remover a logo.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const locked = disabled || busy !== null || !clinicId;
+
+  return (
+    <div className="mt-5 flex items-center gap-4">
+      <div className="flex h-20 w-20 flex-shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-2">
+        <CompanyLogo logoPath={logoPath} name={name} className="h-full w-full" />
+      </div>
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-gray-900">Logo</p>
+        <p className="mt-0.5 text-xs text-slate-500">
+          PNG, JPG ou WebP. Prefira uma imagem quadrada; é salva na hora.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <input
+            ref={inputRef}
+            type="file"
+            accept={COMPANY_LOGO_ACCEPT}
+            className="hidden"
+            onChange={handleFile}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            className="inline-flex items-center border border-slate-200 bg-white hover:bg-slate-50"
+            size="sm"
+            isLoading={busy === "upload"}
+            disabled={locked}
+            onClick={() => inputRef.current?.click()}
+          >
+            <ImagePlusIcon className="mr-1.5 h-4 w-4" />
+            {logoPath ? "Trocar logo" : "Enviar logo"}
+          </Button>
+          {logoPath && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              isLoading={busy === "remove"}
+              disabled={locked}
+              onClick={handleRemove}
+              className="inline-flex items-center text-red-600 hover:bg-red-50"
+            >
+              <Trash2Icon className="mr-1.5 h-4 w-4" />
+              Remover
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 // Configurações > Dados da empresa. Só o admin chega aqui (rota AdminOnly) e o
 // banco confere de novo em clinic_update_profile.
@@ -135,8 +248,15 @@ export const CompanyProfilePage: React.FC = () => {
           <Card className="p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-slate-900">Empresa</h2>
             <p className="mt-1 text-sm text-slate-500">
-              O nome aparece no topo do app para toda a equipe.
+              O nome e a logo aparecem no topo do app para toda a equipe.
             </p>
+            <CompanyLogoField
+              clinicId={clinicId}
+              logoPath={clinic?.logo_path ?? null}
+              name={values.name || clinic?.name || ""}
+              disabled={saving}
+              onChanged={refetch}
+            />
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               {field("name", "Nome da empresa", {
                 maxLength: 120,
