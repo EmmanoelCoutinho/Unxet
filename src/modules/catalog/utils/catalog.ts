@@ -58,16 +58,20 @@ export const movePhoto = (photos: PhotoDraft[], from: number, to: number) => {
 
 type ProductFields = { name: string; price: number | null; description: string | null };
 
-export const validateProduct = (form: {
-  name: string;
-  price: string;
-  description: string;
-}): { ok: true; value: ProductFields } | { ok: false; error: string } => {
+export const validateProduct = (
+  form: {
+    name: string;
+    price: string;
+    description: string;
+  },
+  /** "produto", "imóvel", "veículo"... (segmento da empresa) */
+  noun = "produto",
+): { ok: true; value: ProductFields } | { ok: false; error: string; field?: "name" | "price" } => {
   const name = form.name.trim();
-  if (!name) return { ok: false, error: "Escreva o nome do produto." };
+  if (!name) return { ok: false, error: `Escreva o nome do ${noun}.`, field: "name" };
   const price = parseMoney(form.price);
   if (price !== null && !(price >= 0 && price <= PRICE_MAX)) {
-    return { ok: false, error: "Preço inválido. Ex.: 150 ou 1.500,00" };
+    return { ok: false, error: "Preço inválido. Ex.: 150 ou 1.500,00", field: "price" };
   }
   return { ok: true, value: { name, price, description: form.description.trim() || null } };
 };

@@ -8,7 +8,7 @@ import { AgendaModal, FIELD_CLASS, LABEL_CLASS } from "../../agenda/components/A
 import { catalogErrorMessage, productPhotoUrl } from "../api/catalog";
 import { useCatalogActions } from "../hooks/useCatalog";
 import { useClinic } from "../../../contexts/ClinicContext";
-import { normalizeAttributes, segmentFields, segmentInfo } from "../../../../supabase/functions/_shared/catalogSegments.ts";
+import { normalizeAttributes, rejectedAttributeFields, segmentFields, segmentInfo } from "../../../../supabase/functions/_shared/catalogSegments.ts";
 import { ProductAttributesFields } from "./ProductAttributesFields";
 import type { Product } from "../types";
 import {
@@ -73,8 +73,24 @@ export const ProductModal: React.FC<{
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (actions.saving) return;
-    const result = validateProduct({ name, price, description });
-    if (!result.ok) return toast.error(result.error);
+    // Com o formulário rolado até o Salvar, o aviso sozinho não mostra onde
+    // está o problema: leva o cursor até o campo
+    const focusField = (id: string) => {
+      const field = document.getElementById(id);
+      field?.scrollIntoView({ block: "center", behavior: "smooth" });
+      field?.focus({ preventScroll: true });
+    };
+    const result = validateProduct({ name, price, description }, info.singular);
+    if (!result.ok) {
+      if (result.field) focusField(`product-${result.field}`);
+      return toast.error(result.error, { toastId: "product-invalid" });
+    }
+    const rejected = rejectedAttributeFields(segment, attributes);
+    if (rejected.length > 0) {
+      const [first] = rejected;
+      focusField(`attr-${first.key}`);
+      return toast.error(`${first.label}: ${first.hint}. Corrija ou apague o campo.`, { toastId: "product-invalid" });
+    }
     try {
       await actions.save({
         id: product?.id ?? null,
@@ -91,7 +107,7 @@ export const ProductModal: React.FC<{
       toast.success(`${Noun} ${product ? "atualizado" : "cadastrado"}.`);
       onClose();
     } catch (err) {
-      toast.error(catalogErrorMessage(err, "Não foi possível salvar o produto."));
+      toast.error(catalogErrorMessage(err, `Não foi possível salvar o ${info.singular}.`));
     }
   };
 
@@ -278,7 +294,7 @@ export const ProductModal: React.FC<{
             multiple
             accept={PHOTO_ACCEPT}
             className="hidden"
-            aria-label="Fotos do produto"
+            aria-label={`Fotos do ${info.singular}`}
             onChange={(event) => {
               handleFiles(Array.from(event.target.files ?? []));
               // Permite escolher o mesmo arquivo de novo
@@ -291,7 +307,7 @@ export const ProductModal: React.FC<{
           checked={active}
           onChange={setActive}
           label="Ativo no catálogo"
-          helper="Desligado, o bot e a IA não mostram este produto."
+          helper={`Desligado, o bot e a IA não mostram este ${info.singular}.`}
         />
 
         <div className="flex justify-end gap-3 pt-1">

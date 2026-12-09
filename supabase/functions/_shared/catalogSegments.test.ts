@@ -9,6 +9,7 @@ import {
   normalizeAttributes,
   normalizeSegment,
   priceSuffix,
+  rejectedAttributeFields,
   segmentFields,
   segmentInfo,
 } from "./catalogSegments";
@@ -37,6 +38,31 @@ describe("segmentos", () => {
       const keys = segmentFields(segment).map((f) => f.key);
       expect(new Set(keys).size).toBe(keys.length);
     }
+  });
+});
+
+describe("rejectedAttributeFields", () => {
+  it("aponta o que foi preenchido e seria descartado, com a faixa aceita", () => {
+    expect(
+      rejectedAttributeFields("real_estate", {
+        quartos: "51",
+        area_util: "99999999999,999",
+        cep: "123",
+        bairro: "Centro",
+        suites: "",
+        vagas: "2",
+      }),
+    ).toEqual([
+      { key: "quartos", label: "Quartos", hint: "use um número inteiro entre 0 e 50" },
+      { key: "area_util", label: "Área útil (m²)", hint: "use um número entre 1 e 10.000.000" },
+      { key: "cep", label: "CEP", hint: "use os 8 números do CEP" },
+    ]);
+  });
+
+  it("vazio ou válido não é erro", () => {
+    expect(rejectedAttributeFields("vehicles", { ano: "2020", km: "", cambio: [] })).toEqual([]);
+    expect(rejectedAttributeFields("general", { qualquer: "x" })).toEqual([]);
+    expect(rejectedAttributeFields("real_estate", null)).toEqual([]);
   });
 });
 

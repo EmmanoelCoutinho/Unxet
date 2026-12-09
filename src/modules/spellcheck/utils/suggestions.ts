@@ -38,6 +38,23 @@ function isVowelSwap(a: string, b: string): boolean {
   return (VOWELS.has(a[diff]) && VOWELS.has(b[diff])) || pair === "cç" || pair === "çc";
 }
 
+/**
+ * Como a palavra soa, para achar erro de "som igual": "vizita"/"visita",
+ * "excessão"/"exceção", "chícara"/"xícara", "geito"/"jeito",
+ * "acessor"/"assessor".
+ */
+export const soundKey = (word: string) =>
+  // ç soa como s: troca antes de tirar a cedilha
+  stripAccents(word.toLocaleLowerCase("pt-BR").replace(/ç/g, "s"))
+    .replace(/ch/g, "x")
+    .replace(/sc(?=[ei])/g, "s")
+    .replace(/xc(?=[ei])/g, "s")
+    .replace(/c(?=[ei])/g, "s")
+    .replace(/g(?=[ei])/g, "j")
+    .replace(/ss/g, "s")
+    .replace(/z/g, "s")
+    .replace(/h/g, "");
+
 /** Copia o jeito de escrever da palavra original: "Voce" → "Você". */
 export function matchCase(original: string, suggestion: string): string {
   if (original[0] && original[0] === original[0].toLocaleUpperCase("pt-BR")) {
@@ -64,8 +81,13 @@ export function rankSuggestions(
     (c) => stripAccents(c) === plain,
   );
   const vowelSwaps = nearby.filter((c) => isVowelSwap(lower, c));
+  // Escreveu como se fala (s/z, ç/ss, x/ch, g/j): vem logo depois do acento
+  const sound = soundKey(lower);
+  const soundAlike = [...nearby, ...hunspell.map((s) => s.toLocaleLowerCase("pt-BR"))].filter(
+    (c) => soundKey(c) === sound,
+  );
 
-  const ordered = [...accentOnly, ...vowelSwaps, ...hunspell, ...nearby];
+  const ordered = [...accentOnly, ...soundAlike, ...vowelSwaps, ...hunspell, ...nearby];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const candidate of ordered) {

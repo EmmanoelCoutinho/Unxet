@@ -110,6 +110,10 @@ async function importRows(admin, clinicId: string, input: unknown[], source: str
   const toInsert = rows.filter((row) => row.status === "new").map((row) => ({
     clinic_id: clinicId,
     phone: row.phone,
+    // Igual aos outros cadastros (start-conversation, entrada do WhatsApp):
+    // o índice único (clinic_id, meta_contact_id) barra o mesmo telefone
+    // importado duas vezes ao mesmo tempo (clique duplo, duas abas)
+    meta_contact_id: row.phone,
     name: row.name,
     email: row.email,
     // Nome digitado pela empresa vale como confirmado; o do WhatsApp pode ser

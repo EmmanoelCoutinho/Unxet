@@ -162,8 +162,13 @@ export const ImportContactsModal: React.FC<{ clinicId: string; onClose: () => vo
     showPreview(data);
   };
 
+  // O botão só desabilita no próximo render: dois cliques no mesmo instante
+  // mandavam a importação duas vezes
+  const importingRef = useRef(false);
+
   const runImport = async () => {
-    if (!preview) return;
+    if (!preview || importingRef.current) return;
+    importingRef.current = true;
     // Quem já está na Carteira vai junto só para completar nome e e-mail
     const rows = preview.rows
       .filter((row, i) => (row.status === "new" && selected.has(i)) || row.status === "existing")
@@ -172,6 +177,7 @@ export const ImportContactsModal: React.FC<{ clinicId: string; onClose: () => vo
     const { data, error } = await supabase.functions.invoke("import-contacts", {
       body: { action: "import", clinicId, rows, source },
     });
+    importingRef.current = false;
     setBusy(null);
     if (error) {
       toast.error(await errorMessage(error, "Não foi possível importar os contatos."));
