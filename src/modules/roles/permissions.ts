@@ -12,6 +12,7 @@ export type Permission =
   | "messages.delete"
   | "pix.manage"
   | "contacts.view"
+  | "contacts.import"
   | "leads.all"
   | "campaigns.all"
   | "meta_templates.create"
@@ -87,6 +88,13 @@ export const PERMISSIONS: PermissionInfo[] = [
     group: "Vendas e marketing",
     label: "Carteira de clientes",
     description: "Abre a Carteira de clientes.",
+  },
+  {
+    key: "contacts.import",
+    group: "Vendas e marketing",
+    label: "Importar contatos",
+    description:
+      "Importa contatos para a Carteira por planilha, agenda do celular (.vcf) ou pelo WhatsApp por QR Code.",
   },
   {
     key: "leads.all",
