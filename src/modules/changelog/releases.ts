@@ -81,6 +81,19 @@ const RELEASE_ENTRIES: ReleaseEntry[] = [
     date: "2026-12-09",
     changes: [
       {
+        kind: "improved",
+        text: "Contato compartilhado na conversa aparece como cartão, com nome e telefone. Embaixo, Conversar inicia uma conversa com ele e Adicionar à carteira salva o cliente na Carteira de clientes. Se ele já estiver lá, o botão vira Ver na carteira.",
+      },
+      {
+        kind: "improved",
+        text: "Localização compartilhada aparece como cartão, com o nome do lugar, o endereço e o botão Abrir no Google Maps. Na localização em tempo real, a conversa avisa para acompanhar pelo WhatsApp do celular.",
+      },
+    ],
+  },
+  {
+    date: "2026-12-09",
+    changes: [
+      {
         kind: "new",
         text: "Importar contatos: na Carteira de clientes, o botão Importar contatos traz sua base por planilha (.xlsx ou .csv) ou pela agenda do celular (.vcf). Quem usa WhatsApp por QR Code também pode buscar os contatos do próprio aparelho. Antes de gravar, você confere a lista; quem já está na Carteira não é duplicado. Nos cargos personalizados, a permissão nova é Importar contatos.",
       },
