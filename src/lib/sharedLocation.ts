@@ -117,3 +117,67 @@ export function sharedLocationFromMessage(
     address: typeof sent?.address === "string" ? sent.address : undefined,
   });
 }
+
+/** Localização para mostrar como cartão na conversa (enviada ou recebida). */
+export type LocationCard = SharedLocation & {
+  /** "Localização em tempo real" do WhatsApp (o cartão mostra só o ponto de quando chegou) */
+  live: boolean;
+};
+
+const LOCATION_CARD_TEXT =
+  /^📍 (Localização em tempo real|Localização)(?:: (.+))?\nhttps?:\/\/maps\.google\.com\/\?q=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/u;
+
+type WhatsappLocationMessage = { name?: unknown; address?: unknown };
+type WhatsappMessageWithLocation = {
+  locationMessage?: WhatsappLocationMessage;
+  liveLocationMessage?: WhatsappLocationMessage;
+};
+
+const locationMessageFrom = (payload: unknown): WhatsappLocationMessage | undefined => {
+  const p = payload as
+    | {
+        data?: { message?: WhatsappMessageWithLocation };
+        rawPayload?: { data?: { message?: WhatsappMessageWithLocation } };
+        message?: WhatsappMessageWithLocation;
+      }
+    | null
+    | undefined;
+  for (const message of [p?.data?.message, p?.rawPayload?.data?.message, p?.message]) {
+    const location = message?.locationMessage ?? message?.liveLocationMessage;
+    if (location && typeof location === "object") return location;
+  }
+  return undefined;
+};
+
+/**
+ * Localização de uma mensagem (texto de sharedLocationText ou o que o
+ * evolution-in grava ao receber, inclusive em tempo real). No texto, nome e
+ * endereço vêm juntos ("nome - endereço"): se a mensagem original do
+ * WhatsApp estiver no payload, eles saem separados de lá; sem ela, o que vem
+ * antes do primeiro " - " é o nome.
+ */
+export function locationCardFromMessage(
+  text: string | null | undefined,
+  payload?: unknown,
+): LocationCard | null {
+  const match = String(text ?? "").trim().match(LOCATION_CARD_TEXT);
+  if (!match) return null;
+  const original = locationMessageFrom(payload);
+  let name: string | undefined;
+  let address: string | undefined;
+  if (original && (typeof original.name === "string" || typeof original.address === "string")) {
+    name = typeof original.name === "string" ? original.name : undefined;
+    address = typeof original.address === "string" ? original.address : undefined;
+  } else if (match[2]) {
+    const [first, ...rest] = match[2].split(" - ");
+    name = first;
+    address = rest.join(" - ") || undefined;
+  }
+  const location = buildSharedLocation({
+    latitude: Number(match[3]),
+    longitude: Number(match[4]),
+    name,
+    address,
+  });
+  return location ? { ...location, live: match[1] === "Localização em tempo real" } : null;
+}

@@ -7,7 +7,7 @@ import { useWhatsappConnections } from "../../../hooks/useWhatsappConnections";
 import { useOpenConversation } from "../../floatingChats/useOpenConversation";
 import { FIELD_CLASS, LABEL_CLASS, LeadModal } from "../../leads/components/LeadModal";
 import { formatPhone, recipientLabel } from "../../scheduledMessages/utils/schedule";
-import { buildCountryPhone, DEFAULT_COUNTRY } from "../utils/countryPhone";
+import { buildCountryPhone, DEFAULT_COUNTRY, splitCountryPhone } from "../utils/countryPhone";
 import { CountryPhoneInput } from "./CountryPhoneInput";
 import { contactQueryKeys } from "../hooks/useContacts";
 
@@ -22,15 +22,18 @@ export const StartConversationModal: React.FC<{
   clinicId: string;
   // Cliente da carteira: só escolhe o número
   contact?: PresetContact;
+  // Cliente novo com nome e número já preenchidos (ex.: contato recebido na conversa)
+  initial?: { name?: string | null; phone?: string | null };
   onClose: () => void;
   onSaved?: (contactId: string) => void;
-}> = ({ clinicId, contact, onClose, onSaved }) => {
+}> = ({ clinicId, contact, initial, onClose, onSaved }) => {
   const queryClient = useQueryClient();
   const openConversation = useOpenConversation();
   const { connections, loading: connectionsLoading } = useWhatsappConnections(clinicId);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [country, setCountry] = useState(DEFAULT_COUNTRY);
+  const initialPhone = useMemo(() => splitCountryPhone(initial?.phone), [initial?.phone]);
+  const [name, setName] = useState(initial?.name?.trim() ?? "");
+  const [phone, setPhone] = useState(initialPhone.local);
+  const [country, setCountry] = useState(initialPhone.iso);
   const [connectionId, setConnectionId] = useState("");
   const [busy, setBusy] = useState<"save" | "start" | null>(null);
 

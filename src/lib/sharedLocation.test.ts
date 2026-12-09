@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildSharedLocation,
   isShortMapsLink,
+  locationCardFromMessage,
   parseCoordinates,
   sharedLocationFromMessage,
   sharedLocationText,
@@ -112,5 +113,60 @@ describe("link curto do Google Maps", () => {
       latitude: -1.4558,
       longitude: -48.4902,
     });
+  });
+});
+
+describe("locationCardFromMessage", () => {
+  it("nome e endereço do texto (o nome vem antes do primeiro hífen)", () => {
+    expect(
+      locationCardFromMessage(
+        "📍 Localização: Loja Centro - Av. Paulista, 1000 - São Paulo\nhttps://maps.google.com/?q=-23.5631,-46.6544",
+      ),
+    ).toEqual({
+      latitude: -23.5631,
+      longitude: -46.6544,
+      name: "Loja Centro",
+      address: "Av. Paulista, 1000 - São Paulo",
+      live: false,
+    });
+  });
+
+  it("nome e endereço separados pela mensagem original do WhatsApp", () => {
+    const payload = {
+      data: { message: { locationMessage: { name: "Loja Centro - Matriz", address: "Av. Paulista, 1000" } } },
+    };
+    expect(
+      locationCardFromMessage(
+        "📍 Localização: Loja Centro - Matriz - Av. Paulista, 1000\nhttps://maps.google.com/?q=-23.5631,-46.6544",
+        payload,
+      ),
+    ).toMatchObject({ name: "Loja Centro - Matriz", address: "Av. Paulista, 1000" });
+  });
+
+  it("só o ponto, sem nome", () => {
+    expect(locationCardFromMessage("📍 Localização\nhttps://maps.google.com/?q=-1.4558,-48.4902")).toEqual({
+      latitude: -1.4558,
+      longitude: -48.4902,
+      name: undefined,
+      address: undefined,
+      live: false,
+    });
+  });
+
+  it("localização em tempo real", () => {
+    expect(
+      locationCardFromMessage("📍 Localização em tempo real\nhttps://maps.google.com/?q=-23.5505,-46.6333"),
+    ).toMatchObject({ live: true, latitude: -23.5505 });
+  });
+
+  it("o texto que o app grava ao enviar volta igual", () => {
+    const sent = buildSharedLocation({ latitude: -1.4558, longitude: -48.4902, name: "Nossa loja", address: "Av. Nazaré, 100" });
+    if (!sent) throw new Error("localização inválida");
+    expect(locationCardFromMessage(sharedLocationText(sent))).toEqual({ ...sent, live: false });
+  });
+
+  it("sem o link do mapa não é cartão", () => {
+    expect(locationCardFromMessage("📍 Localização: Loja Centro")).toBeNull();
+    expect(locationCardFromMessage("Estou chegando\nhttps://maps.google.com/?q=-23.5505,-46.6333")).toBeNull();
   });
 });

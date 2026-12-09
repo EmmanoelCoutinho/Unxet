@@ -33,6 +33,10 @@ import { CloseButton } from "../ui/CloseButton";
 import { ImageViewer } from "./ZoomableImage";
 import { PollCard } from "./PollCard";
 import { pollFromPayload } from "../../lib/whatsappPoll";
+import { contactCardFromText } from "../../lib/sharedContact";
+import { SharedContactCard } from "./SharedContactCard";
+import { locationCardFromMessage } from "../../lib/sharedLocation";
+import { SharedLocationCard } from "./SharedLocationCard";
 
 interface MessageBubbleProps {
   message: UiMessage;
@@ -353,6 +357,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const locationLink = useMemo(
     () => locationMapsLinkFromText(quickText),
     [quickText],
+  );
+  // Contato compartilhado: cartão com Conversar e Adicionar à carteira
+  const contactCard = useMemo(() => contactCardFromText(quickText), [quickText]);
+  // Localização: cartão com nome, endereço e coordenadas (o Maps fica embaixo).
+  // Em tempo real: só o aviso para ver no celular, sem o botão do Maps.
+  const locationCard = useMemo(
+    () => (locationLink ? locationCardFromMessage(quickText, message.payload) : null),
+    [locationLink, quickText, message.payload],
   );
 
   const maxPreviewLength = 200;
@@ -911,6 +923,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                   contactName={contactName}
                   isGroup={isGroup}
                 />
+              ) : contactCard ? (
+                <SharedContactCard contacts={contactCard} outgoing={!isClient} />
+              ) : locationCard ? (
+                <SharedLocationCard location={locationCard} outgoing={!isClient} />
               ) : displayText && mediaType !== "audio" && !onlyAudio ? (
                 <div className="text-sm whitespace-pre-wrap break-words">
                   <span>
@@ -933,9 +949,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
                 </div>
               ) : null}
 
-              {(pixAction || locationLink) && (
+              {(pixAction || (locationLink && !locationCard?.live)) && (
                 <div
-                  className={`-mx-4 -mb-3 mt-2 border-t text-sm font-medium ${
+                  // "!" porque o space-y-2 do balão zera a margem de baixo
+                  className={`-mx-4 !-mb-3 border-t text-sm font-medium ${locationCard ? "!mt-3" : "mt-2"} ${
                     isClient
                       ? "border-gray-300 text-[#0A84FF]"
                       : "border-white/25 text-white"
