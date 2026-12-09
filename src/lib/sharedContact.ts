@@ -50,3 +50,40 @@ export function sharedContactFromText(
   if (!match) return null;
   return buildSharedContact(match[1], `+${match[2]}`);
 }
+
+/** Um contato do cartão mostrado na conversa (enviado ou recebido). */
+export type ContactCardEntry = {
+  /** null quando o WhatsApp não mandou nome ("sem nome" / "Contato compartilhado") */
+  name: string | null;
+  /** só dígitos, com DDI; null quando não veio número que dê para usar */
+  phone: string | null;
+};
+
+const CONTACT_LINE = /^👤 Contato: (.+)$/u;
+const CONTACT_WITH_PHONE = /^(.*\S)\s+-\s+([+\d\s().-]+)$/;
+const CONTACT_WITHOUT_DATA = "👤 Contato compartilhado";
+
+/**
+ * Contatos de uma mensagem para mostrar como cartão. Além do formato de
+ * sharedContactText, aceita o que o evolution-in grava ao receber
+ * (supabase/functions/_shared/evolutionContent.ts): vários contatos, um por
+ * linha, número como veio no vCard (com ou sem +), "sem nome" e
+ * "👤 Contato compartilhado". Qualquer outra linha: não é cartão.
+ */
+export function contactCardFromText(
+  text: string | null | undefined,
+): ContactCardEntry[] | null {
+  const value = String(text ?? "").trim();
+  if (!value.startsWith("👤")) return null;
+  if (value === CONTACT_WITHOUT_DATA) return [{ name: null, phone: null }];
+  const entries: ContactCardEntry[] = [];
+  for (const line of value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    const body = line.match(CONTACT_LINE)?.[1]?.trim();
+    if (!body) return null;
+    const withPhone = body.match(CONTACT_WITH_PHONE);
+    const phone = withPhone ? normalizeContactPhone(withPhone[2]) : null;
+    const name = (phone ? withPhone?.[1] : body)?.trim().slice(0, MAX_NAME_LENGTH) ?? "";
+    entries.push({ name: name && name !== "sem nome" ? name : null, phone });
+  }
+  return entries.length ? entries : null;
+}
