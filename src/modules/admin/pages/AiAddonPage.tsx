@@ -135,6 +135,8 @@ const Editor = ({
           configura com a empresa. Somam com o que a empresa escreve.
         </p>
         <textarea
+          spellCheck
+          lang="pt-BR"
           id={`ai-custom-${row.clinic_id}`}
           rows={8}
           maxLength={20000}

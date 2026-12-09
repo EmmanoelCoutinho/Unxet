@@ -10,6 +10,7 @@ import {
   MessageSquareTextIcon,
   ContactIcon,
   FolderOpenIcon,
+  PackageIcon,
   Trash2Icon,
   MapPinIcon,
   StickerIcon,
@@ -37,8 +38,15 @@ import { StickerPicker } from "./StickerPicker";
 import type { SharedLocation } from "../../lib/sharedLocation";
 import { AttachmentTray, type PendingAttachment } from "./AttachmentTray";
 import { FileLibraryPicker, type PickedFile } from "./FileLibraryPicker";
+import { ProductPicker } from "../../modules/catalog/components/ProductPicker";
+import { productPhotoUrl } from "../../modules/catalog/api/catalog";
+import type { Product } from "../../modules/catalog/types";
+import { productMessages } from "../../modules/catalog/utils/catalog";
+import { useHasActiveProducts } from "../../modules/catalog/hooks/useCatalog";
+import { segmentInfo } from "../../../supabase/functions/_shared/catalogSegments.ts";
 import { QuotedMessage } from "./QuotedMessage";
 import { CloseButton } from "../ui/CloseButton";
+import { SpellcheckLayer } from "../../modules/spellcheck/components/SpellcheckLayer";
 import type { MessageReplyPreview } from "../../types";
 
 const MAX_AUDIO_FILE_BYTES = 16 * 1024 * 1024;
@@ -163,6 +171,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [showPixModal, setShowPixModal] = useState(false);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
   const [showFileLibrary, setShowFileLibrary] = useState(false);
+  const [showProducts, setShowProducts] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isSendingAudio, setIsSendingAudio] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -215,7 +224,12 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const attachmentsRef = useRef<HTMLDivElement | null>(null);
   const quickMessagesRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const { clinicId } = useClinic();
+  const { clinicId, clinic, hasFeature } = useClinic();
+  // "Produto" no anexo: só com o Catálogo no plano e pelo menos um produto ativo
+  const catalogSegment = clinic?.segment;
+  const catalogOn = hasFeature("catalog");
+  const hasProducts = useHasActiveProducts(clinicId ?? null, catalogOn && !disabled);
+  const productLabel = segmentInfo(catalogSegment).singular.replace(/^./, (c) => c.toUpperCase());
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
@@ -1232,6 +1246,15 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   };
 
+  // Produto do Catálogo: as fotos (já no Storage) com nome, preço e descrição,
+  // igual ao que o bot e a IA mandam. A fila da conversa mantém a ordem.
+  const sendProduct = (product: Product) => {
+    if (disabled) return;
+    for (const item of productMessages(product, { captionsSupported, photoUrl: productPhotoUrl, segment: catalogSegment })) {
+      onSend(item);
+    }
+  };
+
   const handleDocumentChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -1410,6 +1433,25 @@ export const MessageInput: React.FC<MessageInputProps> = ({
                   <span className="text-xs text-gray-500">Abrir</span>
                 </button>
 
+                {catalogOn && hasProducts && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (disabled) return;
+                    setShowAttachments(false);
+                    setShowProducts(true);
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-3 text-sm hover:bg-gray-100 transition-colors sm:py-2"
+                >
+                  <span className="flex items-center gap-2 text-gray-800">
+                    <PackageIcon className="w-4 h-4" />
+                    {productLabel}
+                  </span>
+                  <span className="text-xs text-gray-500">Catálogo</span>
+                </button>
+                )}
+
                 {allowContacts && (
                   <button
                     type="button"
@@ -1503,34 +1545,42 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           </button>
         </div>
 
-        <textarea
-          ref={textareaRef}
-          // Colar uma imagem (Ctrl+V) anexa em vez de enviar
-          onPaste={(event) => {
-            const files = Array.from(event.clipboardData.files);
-            if (files.length === 0) return;
-            event.preventDefault();
-            void addFiles(files);
-          }}
-          value={message}
-          onChange={(e) => {
-            setMessage(e.target.value);
-            setCaret(e.target.selectionStart ?? e.target.value.length);
-          }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-          onFocus={(e) => {
-            setInputFocused(true);
-            setCaret(e.currentTarget.selectionStart ?? 0);
-          }}
-          onBlur={() => setInputFocused(false)}
-          onKeyDown={handleKeyDown}
-          aria-expanded={slashOpen}
-          aria-autocomplete="list"
-          placeholder={placeholderText}
-          rows={1}
-          disabled={disabled}
-          className={`min-h-11 min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2.5 resize-none ${sm("sm:min-h-12 sm:px-4 sm:py-3")} max-h-40 overflow-y-hidden focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[#0A84FF] disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
-        />
+        {/* Corretor do Unxet: sublinhado e sugestões numa camada por cima */}
+        <div className="relative min-w-0 flex-1">
+          <textarea
+            spellCheck={false}
+            lang="pt-BR"
+            autoCapitalize="sentences"
+            autoCorrect="on"
+            ref={textareaRef}
+            // Colar uma imagem (Ctrl+V) anexa em vez de enviar
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+              if (files.length === 0) return;
+              event.preventDefault();
+              void addFiles(files);
+            }}
+            value={message}
+            onChange={(e) => {
+              setMessage(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+            onFocus={(e) => {
+              setInputFocused(true);
+              setCaret(e.currentTarget.selectionStart ?? 0);
+            }}
+            onBlur={() => setInputFocused(false)}
+            onKeyDown={handleKeyDown}
+            aria-expanded={slashOpen}
+            aria-autocomplete="list"
+            placeholder={placeholderText}
+            rows={1}
+            disabled={disabled}
+            className={`block min-h-11 w-full rounded-lg border border-gray-200 px-3 py-2.5 resize-none ${sm("sm:min-h-12 sm:px-4 sm:py-3")} max-h-40 overflow-y-hidden focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[#0A84FF] disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
+          />
+          <SpellcheckLayer textareaRef={textareaRef} value={message} disabled={disabled} />
+        </div>
 
         {isRecording && !disabled && (
           <button
@@ -1635,6 +1685,13 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         clinicId={clinicId}
         onClose={() => setShowFileLibrary(false)}
         onSelect={sendLibraryFile}
+      />
+
+      <ProductPicker
+        open={showProducts && !disabled && catalogOn}
+        clinicId={clinicId}
+        onClose={() => setShowProducts(false)}
+        onSelect={sendProduct}
       />
 
       {allowContacts && (

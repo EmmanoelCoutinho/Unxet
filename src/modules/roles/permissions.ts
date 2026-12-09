@@ -12,9 +12,11 @@ export type Permission =
   | "messages.delete"
   | "pix.manage"
   | "contacts.view"
+  | "contacts.import"
   | "leads.all"
   | "campaigns.all"
   | "meta_templates.create"
+  | "catalog.manage"
   | "agenda.manage"
   | "bots.manage"
   | "ai.manage"
@@ -88,6 +90,13 @@ export const PERMISSIONS: PermissionInfo[] = [
     description: "Abre a Carteira de clientes.",
   },
   {
+    key: "contacts.import",
+    group: "Vendas e marketing",
+    label: "Importar contatos",
+    description:
+      "Importa contatos para a Carteira por planilha, agenda do celular (.vcf) ou pelo WhatsApp por QR Code.",
+  },
+  {
     key: "leads.all",
     group: "Vendas e marketing",
     label: "Funil de toda a equipe",
@@ -104,6 +113,12 @@ export const PERMISSIONS: PermissionInfo[] = [
     group: "Vendas e marketing",
     label: "Criar modelos da Meta",
     description: "Envia modelos de mensagem para a Meta aprovar.",
+  },
+  {
+    key: "catalog.manage",
+    group: "Vendas e marketing",
+    label: "Gerenciar o catálogo",
+    description: "Cadastra, edita e apaga produtos e fotos. Sem isso, só consulta.",
   },
   {
     key: "agenda.manage",

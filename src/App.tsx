@@ -72,6 +72,11 @@ const ConversationAutomationSettingsPage = lazy(() =>
     default: m.ConversationAutomationSettingsPage,
   })),
 );
+const CompanyProfilePage = lazy(() =>
+  import("./pages/CompanyProfilePage").then((m) => ({
+    default: m.CompanyProfilePage,
+  })),
+);
 const BotsSettingsPage = lazy(() =>
   import("./pages/BotsSettingsPage").then((m) => ({
     default: m.BotsSettingsPage,
@@ -88,6 +93,7 @@ const QuickMessagesPage = lazy(() =>
 );
 const FileLibraryPage = lazy(() => import("./pages/FileLibraryPage"));
 const AgendaPage = lazy(() => import("./pages/AgendaPage"));
+const CatalogPage = lazy(() => import("./pages/CatalogPage"));
 const AgendaSettingsPage = lazy(() => import("./pages/AgendaSettingsPage"));
 const BlockedContactsPage = lazy(() => import("./pages/BlockedContactsPage"));
 const TutorialsPage = lazy(() => import("./pages/TutorialsPage"));
@@ -302,6 +308,7 @@ function RoutedApp() {
             <Route path="quick-messages" element={<QuickMessagesPage />} />
             <Route path="files" element={<FileLibraryPage />} />
             <Route path="agenda" element={<AgendaPage />} />
+            <Route path="catalog" element={<PlanGate feature="catalog"><CatalogPage /></PlanGate>} />
             <Route path="agenda/settings" element={<RequirePermission permission="agenda.manage"><AgendaSettingsPage /></RequirePermission>} />
             <Route path="blocked" element={<RequirePermission permission="contacts.block"><BlockedContactsPage /></RequirePermission>} />
             <Route path="tutorials" element={<TutorialsPage />} />
@@ -325,6 +332,10 @@ function RoutedApp() {
             <Route
               path="settings/integrations/meta/callback"
               element={<AdminOnly><MetaCallbackPage /></AdminOnly>}
+            />
+            <Route
+              path="settings/company"
+              element={<AdminOnly><CompanyProfilePage /></AdminOnly>}
             />
             <Route
               path="settings/automations/conversations"

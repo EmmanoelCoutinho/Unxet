@@ -6,7 +6,8 @@
  * Recebe as URLs que o front quer exibir e só assina as que pertencem a uma
  * mensagem ou contato visível para o usuário. A checagem é feita com o JWT do
  * próprio usuário, então vale o RLS (clínica + isolamento por departamento).
- * Arquivos do Banco de arquivos valem para todos da empresa. Anexos do chat
+ * Arquivos do Banco de arquivos e fotos do catálogo de produtos valem para
+ * todos da empresa. Anexos do chat
  * interno valem para quem participa da conversa (RLS de internal_chat_messages).
  */
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
@@ -87,6 +88,18 @@ serve(async (req) => {
   const allowedPaths = new Set<string>(
     (byInternal.data ?? []).map((row) => row.attachment_path)
   );
+
+  // Fotos do catálogo também guardam o caminho. Falha aqui não derruba as outras
+  // mídias: só as fotos de produto ficam sem link.
+  const productPaths = paths.filter((path) => path.split("/")[1] === "products");
+  if (productPaths.length) {
+    const { data, error } = await userClient
+      .from("product_images")
+      .select("storage_path")
+      .in("storage_path", productPaths);
+    if (error) console.error("[MEDIA_URLS] erro ao verificar fotos do catálogo:", error);
+    for (const row of data ?? []) allowedPaths.add(row.storage_path);
+  }
 
   const allowedUrls = urls.filter(
     (url) => allowed.has(url) || allowedPaths.has(pathByUrl.get(url))

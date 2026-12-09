@@ -22,6 +22,8 @@
     "@react-pdf/renderer": "^4.9.0",
     "@supabase/supabase-js": "^2.79.0",
     "@tanstack/react-query": "^5.101.1",
+    "dictionary-pt": "4.0.0",
+    "hunspell-asm": "4.0.2",
     "lucide-react": "0.522.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

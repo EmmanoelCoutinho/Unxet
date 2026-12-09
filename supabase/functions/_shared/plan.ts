@@ -13,7 +13,8 @@ export type PlanFeature =
   | "scheduled_messages"
   | "analytics"
   | "audio_transcription"
-  | "internal_chat";
+  | "internal_chat"
+  | "catalog";
 
 const callBoolean = async (admin, fn: string, args: Record<string, unknown>) => {
   const { data, error } = await admin.rpc(fn, args);

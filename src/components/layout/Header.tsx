@@ -1,11 +1,13 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Building2Icon, MenuIcon, MessageCircleIcon } from "lucide-react";
+import { MenuIcon, MessageCircleIcon } from "lucide-react";
+import { CompanyBadge } from "./CompanyBadge";
 import logo from "../../assets/logo-unxet.png";
 import { useAuth } from "../../contexts/AuthContext";
 import { useClinic } from "../../contexts/ClinicContext";
 import { ProfileModal } from "./ProfileModal";
 import { MobileNav } from "./MobileNav";
+import { useSidebarNavigation } from "./AppSidebar";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { useInternalUnreadTotal } from "../../modules/internalChat/hooks/useInternalChat";
 import { NotificationBell } from "../../modules/notifications/NotificationBell";
@@ -44,6 +46,8 @@ export const Header = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
   const internalUnread = useInternalUnreadTotal();
+  // Tela nova no menu (etiqueta "Novo"): o celular só vê o botão do menu
+  const hasNewMenuItem = useSidebarNavigation().items.some((item) => item.isNew);
   const isAdmin = profile?.role === "admin";
   const supportUrl = useMemo(
     () => buildSupportWhatsappUrl(UNXET_WHATSAPP, clinic?.name),
@@ -89,8 +93,12 @@ export const Header = () => {
           >
             <MenuIcon className="h-6 w-6" />
             {/* O menu fica fechado no celular: sinaliza mensagem interna não lida */}
-            {internalUnread > 0 && (
+            {internalUnread > 0 ? (
               <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-[#0A84FF] ring-2 ring-white" />
+            ) : (
+              hasNewMenuItem && (
+                <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+              )
             )}
           </button>
           <Link to="/inbox" className="flex items-center gap-2 select-none">
@@ -111,13 +119,14 @@ export const Header = () => {
         </div>
         <div className="relative flex min-w-0 items-center justify-end gap-3">
           {clinic?.name && (
-            <span
-              className="hidden min-w-0 max-w-[16rem] items-center gap-2 rounded-full border border-gray-200 bg-gray-50 py-1.5 pl-2.5 pr-3.5 text-sm font-medium text-gray-700 sm:flex lg:max-w-xs"
-              title={clinic.name}
-            >
-              <Building2Icon className="h-4 w-4 flex-shrink-0 text-[#0A84FF]" />
-              <span className="truncate">{clinic.name}</span>
-            </span>
+            <>
+              <CompanyBadge
+                name={clinic.name}
+                logoPath={clinic.logo_path}
+                className="hidden max-w-[16rem] sm:flex lg:max-w-xs"
+              />
+              <span aria-hidden="true" className="hidden h-6 w-px flex-shrink-0 bg-gray-200 sm:block" />
+            </>
           )}
           {supportUrl && (
             <a

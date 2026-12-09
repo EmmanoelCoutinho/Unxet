@@ -4,12 +4,16 @@ import { timingSafeEqual } from "../_shared/security.ts";
 import { clinicHasFeature } from "../_shared/plan.ts";
 import { classifyUnmatchedInput } from "../_shared/botInput.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
-import { AI_TOOL_END, AI_TOOL_TRANSFER, aiQuietMs, aiUsageNotification, buildChatTurns, buildSystemPrompt, guardAiReply, remainingQuietMs } from "../_shared/aiAssistant.ts";
+import { AI_TOOL_END, AI_TOOL_SAVE_NAME, AI_TOOL_TRANSFER, SUMMARY_SYSTEM_PROMPT, aiQuietMs, aiUsageNotification, buildChatTurns, buildContactContext, buildPreviousSummaryContext, buildSummaryInput, buildSystemPrompt, cleanSummary, guardAiReply, normalizeCustomerName, remainingQuietMs } from "../_shared/aiAssistant.ts";
 import { runInBackground } from "../_shared/transcription.ts";
 import { FUNNEL_PROMPT, FUNNEL_TOOLS, FUNNEL_TOOL_ADD, ensureOpenDeal } from "../_shared/funnel.ts";
 import { sendPushToUsers } from "../_shared/push.ts";
 import { distributeConversation } from "../_shared/distribution.ts";
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, DEFAULT_TIMEZONE, buildAgendaClock, buildAgendaMemory, buildAgendaPrompt, formatAgendaLog, loadAgendaCatalog, runAgendaTool } from "../_shared/agendaTools.ts";
+import { buildCatalogList, buildProductActions, catalogPageOf, loadCatalogPage, loadProduct, parseCatalogChoice, photosLeft, productPhotoMime, sendProductPhotos } from "../_shared/catalog.ts";
+import { normalizeSegment } from "../_shared/catalogSegments.ts";
+import { catalogPrompt, catalogTools, CATALOG_TOOL_NAMES, createCatalogContext, runCatalogTool } from "../_shared/catalogTools.ts";
+import { MEDIA_BUCKET } from "../_shared/media.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const INTERNAL_BOT_SECRET = Deno.env.get("INTERNAL_BOT_SECRET") ?? "";
@@ -17,7 +21,12 @@ const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
 // Modelo da etapa de IA. Pode ser trocado por variável de ambiente sem deploy de código.
 // Haiku: o mais barato, suficiente para conversa de atendimento com esforço baixo
 const AI_MODEL = Deno.env.get("AI_MODEL") ?? "claude-haiku-5-5";
-const AI_MAX_HISTORY_MESSAGES = 40;
+// Memória da IA: o atendimento inteiro, até o limite de respostas por
+// atendimento (buildChatTurns corta). Este teto só protege a consulta.
+const AI_HISTORY_FETCH_LIMIT = 600;
+// Resumo dos atendimentos anteriores: mensagens novas que entram de cada vez
+// (as mais recentes, se houver mais)
+const AI_SUMMARY_MAX_MESSAGES = 200;
 const AI_TRANSFER_TEXT = "Vou passar sua conversa para alguém da nossa equipe. Aguarde um momento, por favor.";
 // Limite de respostas da IA no mesmo atendimento (clinic_ai_settings)
 const AI_DEFAULT_MAX_REPLIES_PER_CONVERSATION = 20;
@@ -31,6 +40,7 @@ const DIRECTION_INBOUND = "inbound";
 const DIRECTION_OUTBOUND = "outbound";
 const MESSAGE_TYPE_TEXT = "text";
 const MESSAGE_TYPE_INTERACTIVE = "interactive";
+const MESSAGE_TYPE_IMAGE = "image";
 const SESSION_STATUS_ACTIVE = "active";
 const SESSION_STATUS_COMPLETED = "completed";
 const SESSION_STATUS_CANCELLED = "cancelled";
@@ -450,7 +460,7 @@ async function handleRequest(req) {
         action: "ai_reply"
       });
     }
-    if (currentNode.node_type !== "menu") {
+    if (currentNode.node_type !== "menu" && currentNode.node_type !== "catalog") {
       await revealConversation(supabase, body.conversationId);
       return json(200, {
         ok: true,
@@ -496,7 +506,36 @@ async function handleRequest(req) {
           ].filter(Boolean)
         }));
     }
-    const options = await getOptionsByNodeId(supabase, currentNode.id);
+    const isCatalog = currentNode.node_type === "catalog";
+    if (isCatalog) {
+      let choice = null;
+      for (const input of [
+        ...pendingInputs
+      ].reverse()){
+        choice = parseCatalogChoice(input.candidates, activeSession.catalog_state);
+        if (choice) break;
+      }
+      if (choice) {
+        await processCatalogChoice({
+          supabase,
+          clinicId: body.clinicId,
+          conversationId: body.conversationId,
+          channelConnectionId: body.channelConnectionId,
+          bot,
+          contact,
+          channelConnection,
+          session: activeSession,
+          node: currentNode,
+          claimedAt: inboundMessage.created_at
+        }, choice);
+        return json(200, {
+          ok: true,
+          action: "catalog_choice",
+          choice: choice.type
+        });
+      }
+    }
+    const options = isCatalog ? [] : await getOptionsByNodeId(supabase, currentNode.id);
     // A mensagem mais recente que bater com uma opção é a escolha do cliente
     let selectedOption = null;
     let selectedRawInput = selectedOptionValue;
@@ -823,7 +862,11 @@ async function getConversation(supabase, clinicId, conversationId) {
   return data ?? null;
 }
 async function getContact(supabase, contactId) {
-  const { data, error } = await supabase.from("contacts").select("id, phone, name").eq("id", contactId).maybeSingle();
+  let { data, error } = await supabase.from("contacts").select("id, phone, name, name_confirmed_at, ai_name, ai_summary, ai_summary_until").eq("id", contactId).maybeSingle();
+  // Sem as colunas (migration não aplicada): segue sem a memória da IA
+  if (error?.code === "42703") {
+    ({ data, error } = await supabase.from("contacts").select("id, phone, name").eq("id", contactId).maybeSingle());
+  }
   if (error) {
     console.error("getContact error:", error);
     return null;
@@ -855,7 +898,7 @@ async function getBot(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getRootNode(supabase, clinicId, botId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled, ai_catalog_enabled").eq("clinic_id", clinicId).eq("bot_id", botId).eq("node_key", "root").maybeSingle();
   if (error) {
     console.error("getRootNode error:", error);
     return null;
@@ -863,7 +906,7 @@ async function getRootNode(supabase, clinicId, botId) {
   return data ?? null;
 }
 async function getNodeById(supabase, clinicId, nodeId) {
-  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
+  const { data, error } = await supabase.from("bot_nodes").select("id, bot_id, clinic_id, node_key, title, message, node_type, sort_order, ai_instructions, ai_handoff_department_id, ai_agenda_enabled, ai_funnel_enabled, ai_catalog_enabled").eq("clinic_id", clinicId).eq("id", nodeId).maybeSingle();
   if (error) {
     console.error("getNodeById error:", error);
     return null;
@@ -881,7 +924,7 @@ async function getOptionsByNodeId(supabase, nodeId) {
   return data ?? [];
 }
 async function getActiveSession(supabase, conversationId, botId, channelConnectionId) {
-  const { data, error } = await supabase.from("conversation_bot_sessions").select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason").eq("conversation_id", conversationId).eq("bot_id", botId).eq("channel_connection_id", channelConnectionId).eq("status", SESSION_STATUS_ACTIVE).order("started_at", {
+  const { data, error } = await supabase.from("conversation_bot_sessions").select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason, catalog_state").eq("conversation_id", conversationId).eq("bot_id", botId).eq("channel_connection_id", channelConnectionId).eq("status", SESSION_STATUS_ACTIVE).order("started_at", {
     ascending: false
   }).limit(1).maybeSingle();
   if (error) {
@@ -903,7 +946,7 @@ async function createSession(params) {
     started_at: now,
     last_interaction_at: now,
     updated_at: now
-  }).select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason").maybeSingle();
+  }).select("id, clinic_id, conversation_id, bot_id, channel_connection_id, current_node_id, status, invalid_attempts_count, started_at, last_interaction_at, completed_at, ended_reason, catalog_state").maybeSingle();
   // Já existe sessão ativa na conversa (ux_conversation_bot_sessions_one_active_per_conversation):
   // outra execução chegou primeiro. Null em vez de erro.
   if (error?.code === "23505") {
@@ -1080,6 +1123,17 @@ async function getClinicName(supabase, clinicId) {
   const { data } = await supabase.from("clinics").select("name").eq("id", clinicId).maybeSingle();
   return data?.name ?? "";
 }
+/** Catálogo no plano da empresa e o segmento dela (campos e filtros). */ async function getCatalogSetup(supabase, clinicId) {
+  const [enabled, { data, error }] = await Promise.all([
+    clinicHasFeature(supabase, clinicId, "catalog"),
+    supabase.from("clinics").select("segment").eq("id", clinicId).maybeSingle()
+  ]);
+  if (error) console.error("getCatalogSetup error:", error);
+  return {
+    enabled: enabled === true,
+    segment: normalizeSegment(data?.segment)
+  };
+}
 async function getDepartmentName(supabase, clinicId, departmentId) {
   if (!departmentId) return null;
   const { data } = await supabase.from("departments").select("name").eq("id", departmentId).eq("clinic_id", clinicId).maybeSingle();
@@ -1127,17 +1181,22 @@ async function getDepartmentName(supabase, clinicId, departmentId) {
   }
   return data?.payload?.bot?.ai_agenda_context ?? null;
 }
-async function getAiHistory(supabase, conversationId, sessionStartedAt, claimedAt = null) {
-  // A mensagem que abriu a sessão chega antes dela; a que está sendo
-  // respondida entra mesmo se a fila de entrada atrasou
+/**
+ * Onde começa o atendimento atual. A mensagem que abriu a sessão chega antes
+ * dela; a que está sendo respondida entra mesmo se a fila de entrada atrasou.
+ * O que vem antes disso são os atendimentos anteriores (resumo).
+ */ function aiHistorySince(sessionStartedAt, claimedAt = null) {
   const sessionStart = new Date(sessionStartedAt).getTime() - 60_000;
   const claimed = claimedAt ? new Date(claimedAt).getTime() : Infinity;
-  const since = new Date(Math.min(sessionStart, claimed)).toISOString();
+  return new Date(Math.min(sessionStart, claimed)).toISOString();
+}
+async function getAiHistory(supabase, conversationId, sessionStartedAt, claimedAt = null) {
+  const since = aiHistorySince(sessionStartedAt, claimedAt);
   const { data, error } = await supabase.from("messages").select("direction, type, text, transcript_text, created_at").eq("conversation_id", conversationId)
   // Mensagem apagada pela equipe não vale mais para a IA
   .is("deleted_at", null).gte("created_at", since).order("created_at", {
     ascending: false
-  }).limit(AI_MAX_HISTORY_MESSAGES);
+  }).limit(AI_HISTORY_FETCH_LIMIT);
   if (error) {
     console.error("getAiHistory error:", error);
     return [];
@@ -1173,6 +1232,24 @@ const AI_TOOLS = [
       },
       required: [
         "motivo"
+      ],
+      additionalProperties: false
+    }
+  },
+  {
+    name: AI_TOOL_SAVE_NAME,
+    description: "Guarda como o cliente disse que se chama (ou a correção do nome). Nos próximos atendimentos você já vai saber o nome. O cadastro da equipe não muda.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        nome: {
+          type: "string",
+          description: "Nome do cliente como ele disse, com iniciais maiúsculas. Ex.: João Paulo"
+        }
+      },
+      required: [
+        "nome"
       ],
       additionalProperties: false
     }
@@ -1233,6 +1310,9 @@ function supportsServerFallback(model) {
     } : {},
     messages: turns
   };
+  return createClaudeMessage(client, request);
+}
+function createClaudeMessage(client, request) {
   if (supportsServerFallback(AI_MODEL)) {
     return client.beta.messages.create({
       ...request,
@@ -1243,6 +1323,70 @@ function supportsServerFallback(model) {
     });
   }
   return client.messages.create(request);
+}
+/**
+ * Resumo dos atendimentos anteriores do cliente, para a IA dar continuidade.
+ * Junta o resumo salvo com as mensagens que vieram depois dele (de todas as
+ * conversas do cliente, até o início deste atendimento) e salva o novo.
+ * Sem mensagens novas, usa o salvo. Se falhar, segue com o que tinha.
+ */ async function getPreviousSummary(supabase, clinicId, contact, before) {
+  const saved = contact?.ai_summary ?? null;
+  if (!contact?.id || !("ai_summary_until" in contact)) return saved;
+  try {
+    const { data: conversations, error: convErr } = await supabase.from("conversations").select("id").eq("clinic_id", clinicId).eq("contact_id", contact.id);
+    if (convErr) throw convErr;
+    const ids = (conversations ?? []).map((row)=>row.id);
+    if (ids.length === 0) return saved;
+    let query = supabase.from("messages").select("direction, type, text, transcript_text, created_at").in("conversation_id", ids).is("deleted_at", null).lt("created_at", before);
+    if (contact.ai_summary_until) query = query.gt("created_at", contact.ai_summary_until);
+    const { data: rows, error } = await query.order("created_at", {
+      ascending: false
+    }).limit(AI_SUMMARY_MAX_MESSAGES);
+    if (error) throw error;
+    const messages = (rows ?? []).reverse();
+    if (messages.length === 0) return saved;
+    const client = new Anthropic({
+      apiKey: ANTHROPIC_API_KEY,
+      timeout: 30_000,
+      maxRetries: 1
+    });
+    const response = await createClaudeMessage(client, {
+      model: AI_MODEL,
+      max_tokens: 2000,
+      output_config: {
+        effort: "low"
+      },
+      system: SUMMARY_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: "user",
+          content: buildSummaryInput(saved, messages)
+        }
+      ]
+    });
+    background(recordAiTokens(supabase, clinicId, response.usage));
+    const summary = cleanSummary(response.content?.filter((block)=>block.type === "text").map((block)=>block.text).join("\n"));
+    if (!summary || response.stop_reason === "refusal") return saved;
+    // Valor do banco como veio (com microssegundos), para a próxima consulta
+    // não pegar a mesma mensagem de novo
+    const until = messages[messages.length - 1].created_at;
+    // Outra resposta pode ter resumido junto: fica o resumo que vai mais longe
+    let update = supabase.from("contacts").update({
+      ai_summary: summary,
+      ai_summary_until: until
+    }).eq("id", contact.id);
+    update = contact.ai_summary_until ? update.lt("ai_summary_until", until) : update.is("ai_summary_until", null);
+    const { error: saveErr } = await update;
+    if (saveErr) console.error("getPreviousSummary save error:", saveErr);
+    logStep("ai_summary", {
+      contactId: contact.id,
+      messages: messages.length
+    });
+    return summary;
+  } catch (err) {
+    console.error("getPreviousSummary error:", err);
+    return saved;
+  }
 }
 /**
  * Depois de gastar uma resposta: avisa quem cuida da IA quando o mês chegou a
@@ -1393,12 +1537,14 @@ async function recordAiTokens(supabase, clinicId, usage) {
     node.ai_funnel_enabled ? clinicHasFeature(supabase, clinicId, "scheduled_messages") : false,
     getConversationContactId(supabase, conversationId)
   ]);
-  const turns = buildChatTurns(history);
+  // Limite de respostas com o mesmo cliente neste atendimento. Também é o
+  // tamanho da memória: a IA lembra as últimas maxReplies falas do cliente
+  const maxReplies = Number(settings?.max_replies_per_conversation) || AI_DEFAULT_MAX_REPLIES_PER_CONVERSATION;
+  const turns = buildChatTurns(history, maxReplies);
   // Nada do cliente para responder: não gasta resposta do mês
   if (turns.length === 0) return;
-  // Limite de respostas com o mesmo cliente neste atendimento: passa para a
-  // equipe com um aviso educado, sem gastar resposta do mês
-  const maxReplies = Number(settings?.max_replies_per_conversation) || AI_DEFAULT_MAX_REPLIES_PER_CONVERSATION;
+  // Chegou ao limite: passa para a equipe com um aviso educado, sem gastar
+  // resposta do mês
   if (repliesSoFar >= maxReplies) {
     logStep("ai_conversation_limit", {
       conversationId,
@@ -1407,6 +1553,9 @@ async function recordAiTokens(supabase, clinicId, usage) {
     });
     return handoff("ai_conversation_limit", AI_LIMIT_TEXT);
   }
+  // Resumo dos atendimentos anteriores (só faz um novo no começo de um
+  // atendimento): roda junto com a consulta da cota
+  const summaryPromise = getPreviousSummary(supabase, clinicId, params.contact, aiHistorySince(session.started_at, claimedAt));
   const { data: allowed, error: quotaErr } = await supabase.rpc("clinic_ai_try_consume", {
     p_clinic_id: clinicId
   });
@@ -1460,6 +1609,36 @@ async function recordAiTokens(supabase, clinicId, usage) {
       conversation_bot_session_id: session.id
     });
   };
+  // Catálogo ligado na etapa: a IA procura produtos e manda as fotos
+  // (só com o Catálogo no plano da empresa)
+  let catalogCtx = null;
+  const catalogSetup = node.ai_catalog_enabled ? await getCatalogSetup(supabase, clinicId) : null;
+  if (catalogSetup?.enabled) {
+    system = `${system}\n\n${catalogPrompt(catalogSetup.segment)}`;
+    tools = [
+      ...tools,
+      ...catalogTools(catalogSetup.segment)
+    ];
+    catalogCtx = createCatalogContext({
+      supabase,
+      clinicId,
+      segment: catalogSetup.segment,
+      sendImage: (storagePath, caption)=>sendBotImage({
+          supabase,
+          clinicId,
+          channelConnectionId,
+          conversationId,
+          channelConnection,
+          bot,
+          session,
+          storagePath,
+          caption,
+          nodeContext
+        }),
+      shouldContinue: ()=>isStillAiTurn(supabase, session.id, conversationId, claimedAt),
+      photosLeft: ()=>photosLeft(supabase, conversationId)
+    });
+  }
   if (node.ai_agenda_enabled) {
     try {
       const catalog = await loadAgendaCatalog(supabase, clinicId);
@@ -1490,18 +1669,31 @@ async function recordAiTokens(supabase, clinicId, usage) {
       console.error("runAiReply agenda catalog error:", err);
     }
   }
+  // Cliente: nome e atendimentos anteriores mudam a cada conversa, então vão
+  // fora do cache, com a hora
+  const previousSummary = await summaryPromise;
+  let aiName = params.contact?.ai_name ?? null;
+  const dynamic = ()=>[
+      clock,
+      buildContactContext({
+        name: params.contact?.name ?? null,
+        name_confirmed_at: params.contact?.name_confirmed_at ?? null,
+        ai_name: aiName
+      }),
+      buildPreviousSummaryContext(previousSummary)
+    ].filter(Boolean).join("\n\n");
   const aiTurns = [
     ...turns
   ];
   const agendaLog = [];
-  // Resultados das ferramentas (agenda): links que vierem daqui valem
+  // Resultados das ferramentas (catálogo, agenda): links que vierem daqui valem
   const toolResultTexts = [];
   let response;
   for(let round = 0;; round++){
     try {
       // Última rodada: chega de consultar a agenda, a IA responde ao cliente
       response = await callClaude(system, aiTurns, tools, {
-        dynamic: clock,
+        dynamic: dynamic(),
         forceText: round >= AI_MAX_TOOL_ROUNDS
       });
     } catch (err) {
@@ -1516,7 +1708,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
       stopReason: response.stop_reason,
       round
     });
-    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD)) : [];
+    const agendaCalls = response.stop_reason === "tool_use" ? response.content.filter((block)=>block.type === "tool_use" && (agendaCtx && AGENDA_TOOL_NAMES.has(block.name) || funnelOn && block.name === FUNNEL_TOOL_ADD || catalogCtx && CATALOG_TOOL_NAMES.has(block.name) || block.name === AI_TOOL_SAVE_NAME)) : [];
     if (agendaCalls.length === 0) break;
     // Alguém assumiu a conversa enquanto a IA pensava: não mexe na agenda
     if (!await isStillAiTurn(supabase, session.id, conversationId, claimedAt)) {
@@ -1527,7 +1719,18 @@ async function recordAiTokens(supabase, clinicId, usage) {
     }
     const results = [];
     for (const call of agendaCalls){
-      const outcome = call.name === FUNNEL_TOOL_ADD ? await runFunnelTool(ensureDeal, funnelEvent, call.input) : await runAgendaTool(agendaCtx, call.name, call.input);
+      const isCatalogCall = CATALOG_TOOL_NAMES.has(call.name);
+      let outcome;
+      if (call.name === AI_TOOL_SAVE_NAME) {
+        outcome = await saveContactName(supabase, clinicId, contactId, call.input?.nome);
+        if (outcome.savedName) aiName = outcome.savedName;
+      } else if (isCatalogCall) {
+        outcome = await runCatalogTool(catalogCtx, call.name, call.input);
+      } else if (call.name === FUNNEL_TOOL_ADD) {
+        outcome = await runFunnelTool(ensureDeal, funnelEvent, call.input);
+      } else {
+        outcome = await runAgendaTool(agendaCtx, call.name, call.input);
+      }
       // Marcou horário: o cliente entra no funil e o agendamento fica ligado
       // à negociação (marcar como atendido leva a negociação para ganho)
       if (funnelOn) {
@@ -1541,11 +1744,15 @@ async function recordAiTokens(supabase, clinicId, usage) {
         tool: call.name,
         isError: Boolean(outcome.isError)
       });
-      agendaLog.push({
-        name: call.name,
-        input: call.input,
-        result: outcome.result
-      });
+      // O catálogo é consultado de novo a cada mensagem e o nome já fica no
+      // contato: os dois ficam fora da memória da agenda
+      if (!isCatalogCall && call.name !== AI_TOOL_SAVE_NAME) {
+        agendaLog.push({
+          name: call.name,
+          input: call.input,
+          result: outcome.result
+        });
+      }
       // Aviso na conversa só para a equipe (marcou, desmarcou, confirmou)
       for (const event of outcome.events ?? []){
         await insertConversationEvent(supabase, conversationId, event.type, {
@@ -1590,7 +1797,7 @@ async function recordAiTokens(supabase, clinicId, usage) {
   // e só manda links que a empresa escreveu ou que vieram das ferramentas
   const guarded = rawText ? guardAiReply({
     text: rawText,
-    // Fora: o texto dinâmico (data e hora), que não traz links da empresa
+    // Fora: dynamic() (nome do perfil e resumo vêm do que o cliente escreveu)
     allowedSource: [
       system,
       ...toolResultTexts
@@ -1610,10 +1817,14 @@ async function recordAiTokens(supabase, clinicId, usage) {
     const summary = typeof toolUse.input?.motivo === "string" ? toolUse.input.motivo : null;
     return handoff("ai_transfer", text || AI_TRANSFER_TEXT, summary);
   }
-  if (!text) {
+  // Só as fotos do produto já são a resposta
+  const photosAnswered = (catalogCtx?.photosSent ?? 0) > 0;
+  if (!text && !photosAnswered) {
     return handoff("ai_empty", AI_TRANSFER_TEXT);
   }
-  await send(text, true, agendaLog.length > 0 ? formatAgendaLog(agendaLog) : null);
+  if (text) {
+    await send(text, true, agendaLog.length > 0 ? formatAgendaLog(agendaLog) : null);
+  }
   if (toolUse?.name === AI_TOOL_END) {
     await insertConversationEvent(supabase, conversationId, "bot_flow_ended", {
       bot_id: bot.id,
@@ -1640,8 +1851,40 @@ async function recordAiTokens(supabase, clinicId, usage) {
     });
   }
 }
-/** Ferramenta que a IA usa no meio da resposta (agenda, funil). */ function isActionTool(name) {
-  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD;
+/** Ferramenta que a IA usa no meio da resposta (agenda, funil, catálogo, nome). */ function isActionTool(name) {
+  return AGENDA_TOOL_NAMES.has(name) || name === FUNNEL_TOOL_ADD || CATALOG_TOOL_NAMES.has(name) || name === AI_TOOL_SAVE_NAME;
+}
+/**
+ * salvar_nome_cliente: guarda o nome que o cliente disse, só para a IA. O
+ * nome do cadastro é o que a equipe escolheu e não muda.
+ */ async function saveContactName(supabase, clinicId, contactId, input) {
+  const parsed = normalizeCustomerName(input);
+  if ("error" in parsed) {
+    return {
+      result: `Nome não salvo (${parsed.error}). Siga o atendimento normalmente.`,
+      isError: true
+    };
+  }
+  if (!contactId) {
+    return {
+      result: "Não foi possível salvar o nome agora. Siga o atendimento normalmente.",
+      isError: true
+    };
+  }
+  const { error } = await supabase.from("contacts").update({
+    ai_name: parsed.name
+  }).eq("id", contactId).eq("clinic_id", clinicId);
+  if (error) {
+    console.error("saveContactName error:", error);
+    return {
+      result: "Não foi possível salvar o nome agora. Siga o atendimento normalmente.",
+      isError: true
+    };
+  }
+  return {
+    result: `Nome salvo: ${parsed.name}. Continue o atendimento.`,
+    savedName: parsed.name
+  };
 }
 async function getConversationContactId(supabase, conversationId) {
   const { data, error } = await supabase.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle();
@@ -1721,6 +1964,9 @@ async function executeNode(params) {
       claimedAt: params.aiInboundAt ?? null
     });
     return;
+  }
+  if (node.node_type === "catalog") {
+    return sendCatalogPage(params, 0);
   }
   if (node.node_type === "menu") {
     const options = await getOptionsByNodeId(supabase, node.id);
@@ -1973,6 +2219,10 @@ async function handleInvalidOption(params) {
     await revealConversation(supabase, conversationId);
     return;
   }
+  if (node.node_type === "catalog") {
+    await sendCatalogPage(params, catalogPageOf(session.catalog_state));
+    return;
+  }
   const options = await getOptionsByNodeId(supabase, node.id);
   const interactivePayload = buildInteractiveMenuPayload(node, options);
   const fallbackText = buildMenuText(node, options);
@@ -2012,6 +2262,205 @@ async function handleInvalidOption(params) {
       }
     });
   }
+}
+// ---------------------------------------------------------------------------
+// Etapa Catálogo
+// ---------------------------------------------------------------------------
+const CATALOG_EMPTY_TEXT = "No momento não temos produtos no catálogo. Vou passar sua conversa para alguém da nossa equipe. Aguarde um momento, por favor.";
+const CATALOG_UNAVAILABLE_TEXT = "Este produto não está mais disponível.";
+function catalogNodeContext(node) {
+  return {
+    nodeId: node.id,
+    nodeKey: node.node_key,
+    nodeType: node.node_type
+  };
+}
+/** "Voltar ao início" só quando há um menu de botões para onde voltar. */ async function getCatalogMenuNode(params) {
+  const root = await getRootNode(params.supabase, params.clinicId, params.bot.id);
+  return root && root.id !== params.node.id && root.node_type === "menu" ? root : null;
+}
+/** Guarda a lista antes de enviar: o cliente pode responder o número na hora. */ async function saveCatalogState(supabase, session, state) {
+  const { error } = await supabase.from("conversation_bot_sessions").update({
+    catalog_state: state
+  }).eq("id", session.id);
+  if (error) throw new Error(`saveCatalogState failed: ${error.message}`);
+  session.catalog_state = state;
+}
+async function handoffFromCatalog(params, reason, text) {
+  const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node } = params;
+  try {
+    await sendBotText({
+      supabase,
+      clinicId,
+      channelConnectionId,
+      conversationId,
+      channelConnection,
+      bot,
+      text,
+      session,
+      nodeContext: {
+        ...catalogNodeContext(node),
+        nodeType: "handoff_message"
+      }
+    });
+  } catch (err) {
+    // Sem o aviso a conversa ainda precisa chegar a um atendente
+    console.error("catalog handoff send error:", err);
+  }
+  await handoffConversation(supabase, conversationId, node.ai_handoff_department_id ?? null);
+  await insertConversationEvent(supabase, conversationId, "bot_handoff_to_human", {
+    bot_id: bot.id,
+    conversation_bot_session_id: session.id,
+    reason
+  });
+  await insertBotEvent(supabase, {
+    clinicId,
+    conversationId,
+    botId: bot.id,
+    conversationBotSessionId: session.id,
+    nodeId: node.id,
+    eventType: "human_handoff",
+    payload: {
+      reason
+    }
+  });
+  await finishSession({
+    supabase,
+    sessionId: session.id,
+    status: SESSION_STATUS_COMPLETED,
+    endedReason: "handoff"
+  });
+  return {
+    sessionFinished: true
+  };
+}
+async function sendCatalogPage(params, page) {
+  const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node } = params;
+  let list;
+  try {
+    const [catalog, menuNode, setup] = await Promise.all([
+      loadCatalogPage(supabase, clinicId, page),
+      getCatalogMenuNode(params),
+      getCatalogSetup(supabase, clinicId)
+    ]);
+    // Plano sem o Catálogo: a etapa não mostra nada e passa para a equipe
+    if (!setup.enabled) {
+      return handoffFromCatalog(params, "catalog_unavailable", UNRECOGNIZED_HANDOFF_TEXT);
+    }
+    if (catalog.products.length === 0) {
+      return handoffFromCatalog(params, "catalog_empty", CATALOG_EMPTY_TEXT);
+    }
+    list = buildCatalogList({
+      ...catalog,
+      message: node.message ?? "",
+      title: node.title ?? "",
+      canGoToMenu: Boolean(menuNode),
+      segment: setup.segment
+    });
+    await saveCatalogState(supabase, session, list.state);
+  } catch (err) {
+    // Catálogo fora do ar não pode deixar o cliente sem resposta
+    console.error("sendCatalogPage error:", err);
+    return handoffFromCatalog(params, "catalog_error", UNRECOGNIZED_HANDOFF_TEXT);
+  }
+  await sendBotInteractive({
+    supabase,
+    clinicId,
+    channelConnectionId,
+    conversationId,
+    channelConnection,
+    bot,
+    session,
+    interactive: list.interactive,
+    fallbackText: list.text,
+    nodeContext: catalogNodeContext(node)
+  });
+}
+async function processCatalogChoice(params, choice) {
+  const { supabase, clinicId, conversationId, channelConnectionId, bot, channelConnection, session, node, claimedAt } = params;
+  await resetInvalidAttempts(supabase, session.id);
+  await insertBotEvent(supabase, {
+    clinicId,
+    conversationId,
+    botId: bot.id,
+    conversationBotSessionId: session.id,
+    nodeId: node.id,
+    eventType: "option_selected",
+    payload: {
+      catalog: choice
+    }
+  });
+  if (choice.type === "human") {
+    return handoffFromCatalog(params, "catalog_human", AI_TRANSFER_TEXT);
+  }
+  const setup = await getCatalogSetup(supabase, clinicId);
+  if (!setup.enabled) {
+    return handoffFromCatalog(params, "catalog_unavailable", UNRECOGNIZED_HANDOFF_TEXT);
+  }
+  if (choice.type === "menu") {
+    const menuNode = await getCatalogMenuNode(params);
+    if (menuNode) {
+      return executeNode({
+        ...params,
+        node: menuNode
+      });
+    }
+  }
+  const page = choice.type === "page" ? choice.page : catalogPageOf(session.catalog_state);
+  if (choice.type !== "product") {
+    return sendCatalogPage(params, page);
+  }
+  let product;
+  try {
+    product = await loadProduct(supabase, clinicId, choice.id);
+  } catch (err) {
+    console.error("processCatalogChoice product error:", err);
+    return handoffFromCatalog(params, "catalog_error", UNRECOGNIZED_HANDOFF_TEXT);
+  }
+  const target = {
+    supabase,
+    clinicId,
+    channelConnectionId,
+    conversationId,
+    channelConnection,
+    bot,
+    session,
+    nodeContext: catalogNodeContext(node)
+  };
+  const sendText = (text)=>sendBotText({
+      ...target,
+      text
+    });
+  if (!product) {
+    await sendText(CATALOG_UNAVAILABLE_TEXT);
+    return sendCatalogPage(params, page);
+  }
+  // Atendente assumiu, ou o cliente já escolheu outra coisa: para de enviar
+  const shouldContinue = ()=>isStillAiTurn(supabase, session.id, conversationId, claimedAt);
+  const { stopped } = await sendProductPhotos({
+    product,
+    maxPhotos: await photosLeft(supabase, conversationId),
+    segment: setup.segment,
+    sendText,
+    sendImage: (storagePath, caption)=>sendBotImage({
+        ...target,
+        storagePath,
+        caption
+      }),
+    shouldContinue
+  });
+  if (stopped || !await shouldContinue()) return;
+  const menuNode = await getCatalogMenuNode(params);
+  const actions = buildProductActions({
+    page,
+    canGoToMenu: Boolean(menuNode)
+  });
+  await saveCatalogState(supabase, session, actions.state);
+  await sendBotInteractive({
+    ...target,
+    interactive: actions.interactive,
+    fallbackText: actions.text
+  });
 }
 async function processSelectedOption(params) {
   const { supabase, clinicId, conversationId, channelConnectionId, bot, contact, channelConnection, session, currentNode, option } = params;
@@ -2382,6 +2831,69 @@ async function sendBotText(params) {
     providerMessageId
   });
 }
+/** Foto do catálogo (caminho no bucket), com legenda opcional. */ async function sendBotImage(params) {
+  const { supabase, clinicId, channelConnectionId, conversationId, channelConnection, bot, session, storagePath, caption, nodeContext } = params;
+  const senderResult = await callBotSenderWhatsApp({
+    clinicId,
+    channelConnectionId,
+    conversationId,
+    type: MESSAGE_TYPE_IMAGE,
+    storagePath,
+    text: caption
+  });
+  const sentAt = new Date().toISOString();
+  const { error: msgErr } = await supabase.from("messages").insert({
+    conversation_id: conversationId,
+    meta_message_id: senderResult.providerMessageId ?? null,
+    direction: DIRECTION_OUTBOUND,
+    type: MESSAGE_TYPE_IMAGE,
+    sender: channelConnection.meta_phone_number_id,
+    text: caption,
+    media_url: `${SUPABASE_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${storagePath}`,
+    media_mime_type: productPhotoMime(storagePath),
+    payload: {
+      provider: channelConnection.provider ?? "meta",
+      source: "bot-engine",
+      author_type: "bot",
+      author_name: bot.name,
+      bot: {
+        bot_id: bot.id,
+        bot_name: bot.name,
+        conversation_bot_session_id: session.id,
+        node_id: nodeContext.nodeId,
+        node_key: nodeContext.nodeKey,
+        node_type: nodeContext.nodeType
+      }
+    },
+    sent_at: sentAt,
+    is_automated: true
+  });
+  // A foto já chegou ao cliente: falha ao gravar não pode fazer mandar de novo
+  if (msgErr) console.error("Outbound image insert failed:", msgErr);
+  const { error: convErr } = await supabase.from("conversations").update({
+    last_message_at: sentAt,
+    last_outbound_at: sentAt,
+    updated_at: sentAt,
+    closed_at: null
+  }).eq("id", conversationId).eq("clinic_id", clinicId);
+  if (convErr) {
+    console.error("Conversation update after bot image send error:", convErr);
+  }
+  await insertBotEvent(supabase, {
+    clinicId,
+    conversationId,
+    botId: bot.id,
+    conversationBotSessionId: session.id,
+    nodeId: nodeContext.nodeId,
+    eventType: "message_sent",
+    payload: {
+      node_key: nodeContext.nodeKey,
+      node_type: nodeContext.nodeType,
+      message_type: MESSAGE_TYPE_IMAGE
+    }
+  });
+  await touchSession(supabase, session.id);
+}
 async function sendBotInteractive(params) {
   const { supabase, clinicId, channelConnectionId, conversationId, channelConnection, bot, session, interactive, fallbackText, nodeContext } = params;
   logStep("send_bot_interactive_start", {
@@ -2470,6 +2982,13 @@ async function callBotSenderWhatsApp(params) {
     conversationId: params.conversationId,
     type: "interactive",
     interactive: params.interactive,
+    text: params.text
+  } : params.type === MESSAGE_TYPE_IMAGE ? {
+    clinicId: params.clinicId,
+    channelConnectionId: params.channelConnectionId,
+    conversationId: params.conversationId,
+    type: MESSAGE_TYPE_IMAGE,
+    storagePath: params.storagePath,
     text: params.text
   } : {
     clinicId: params.clinicId,

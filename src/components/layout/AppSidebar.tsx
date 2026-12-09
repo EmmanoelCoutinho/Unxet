@@ -1,5 +1,6 @@
 import { AI_ASSISTANT_ENABLED } from "../../lib/aiAssistantFlag";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { isNewFeature, markFeatureSeen, useSeenNewFeatures } from "../../lib/newFeatureBadge";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ActivityIcon,
@@ -16,6 +17,7 @@ import {
   MessageCircleIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
+  PackageIcon,
   Settings2Icon,
   SparklesIcon,
   TagIcon,
@@ -28,6 +30,7 @@ import { useClinic } from "../../contexts/ClinicContext";
 import { useIsBelowLg } from "../../hooks/useMediaQuery";
 import { useInternalUnreadTotal } from "../../modules/internalChat/hooks/useInternalChat";
 import type { Permission } from "../../modules/roles/permissions";
+import { segmentInfo } from "../../../supabase/functions/_shared/catalogSegments.ts";
 
 export type SidebarGroupId = "atendimento" | "vendas" | "gestao";
 
@@ -56,7 +59,20 @@ export type SidebarItem = {
   permission?: Permission;
   // Mostra o total de mensagens internas não lidas ao lado do item
   showsInternalUnread?: boolean;
+  // Etiqueta "Novo" até a data (YYYY-MM-DD) ou até a pessoa abrir a tela
+  newBadge?: { id: string; until: string };
+  // Calculado por useSidebarNavigation: mostra a etiqueta "Novo" agora
+  isNew?: boolean;
 };
+
+/** Etiqueta "Novo" ao lado do nome do item (desktop expandido e celular). */
+export const NewBadge: React.FC<{ className?: string }> = ({ className = "" }) => (
+  <span
+    className={`flex-shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-emerald-700 ${className}`}
+  >
+    Novo
+  </span>
+);
 
 export const formatUnreadBadge = (count: number) =>
   count > 99 ? "99+" : String(count);
@@ -144,6 +160,16 @@ const allSidebarItems: SidebarItem[] = [
     extraPaths: ["/inbox/leads"],
     planFeature: "scheduled_messages",
     group: "vendas",
+  },
+  // O nome muda com o segmento da empresa ("Imóveis", "Veículos")
+  {
+    label: "Catálogo",
+    icon: PackageIcon,
+    path: "/inbox/catalog",
+    planFeature: "catalog",
+    group: "vendas",
+    // Lançado na 2.30.0 (dez/2026)
+    newBadge: { id: "catalog", until: "2027-01-15" },
   },
   {
     label: "Campanhas",
@@ -252,16 +278,30 @@ export const tutorialsItem: SidebarItem = {
  * empresa carrega, vale a visão de atendente (não pisca item de admin).
  */
 export const useSidebarNavigation = () => {
-  const { membership, hasFeature, can } = useClinic();
+  const { membership, hasFeature, can, clinic } = useClinic();
   const isAdmin = membership?.role === "admin";
+  const catalogLabel = segmentInfo(clinic?.segment).menu;
+  const { pathname } = useLocation();
+  const seenNew = useSeenNewFeatures();
+
+  // Abriu a tela: a etiqueta "Novo" dela some
+  const openedBadge = sidebarItems.find((item) => item.newBadge && isSidebarItemActive(item, pathname))?.newBadge;
+  useEffect(() => {
+    if (openedBadge) markFeatureSeen(openedBadge.id);
+  }, [openedBadge]);
 
   return {
-    items: sidebarItems.filter(
-      (item) =>
-        (isAdmin || !item.adminOnly) &&
-        (!item.permission || can(item.permission)) &&
-        (!item.planFeature || hasFeature(item.planFeature)),
-    ),
+    items: sidebarItems
+      .filter(
+        (item) =>
+          (isAdmin || !item.adminOnly) &&
+          (!item.permission || can(item.permission)) &&
+          (!item.planFeature || hasFeature(item.planFeature)),
+      )
+      .map((item) => (item.path === "/inbox/catalog" ? { ...item, label: catalogLabel } : item))
+      .map((item) =>
+        item.newBadge ? { ...item, isNew: isNewFeature(item.newBadge.id, item.newBadge.until, seenNew) } : item,
+      ),
     settings: isAdmin ? settingsItem : null,
     tutorials: tutorialsItem,
     isAdmin,
@@ -324,7 +364,7 @@ export const AppSidebar: React.FC = () => {
             ? "bg-blue-50 text-blue-700"
             : "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
         ].join(" ")}
-        title={item.label}
+        title={item.isNew ? `${item.label} (novo)` : item.label}
       >
         <span className="relative flex-shrink-0">
           <Icon className="h-5 w-5" />
@@ -336,9 +376,17 @@ export const AppSidebar: React.FC = () => {
               {formatUnreadBadge(unread)}
             </span>
           )}
+          {item.isNew && unread === 0 && (
+            // Menu recolhido: só o pontinho; aberto, a etiqueta ao lado do nome
+            <span
+              className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-gray-50 bg-emerald-500 group-hover:hidden"
+              aria-hidden
+            />
+          )}
         </span>
-        <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[220px] group-hover:opacity-100">
+        <span className="flex max-w-0 items-center gap-2 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[220px] group-hover:opacity-100">
           {item.label}
+          {item.isNew && <NewBadge />}
         </span>
       </button>
     );
@@ -400,6 +448,7 @@ export const AppSidebar: React.FC = () => {
                     {isClosed && (hasActive || hasUnread) && (
                       <span className="h-1.5 w-1.5 rounded-full bg-[#0A84FF]" aria-label="Tem item ativo ou mensagem nova" />
                     )}
+                    {isClosed && group.items.some((item) => item.isNew) && <NewBadge />}
                   </span>
                   <ChevronDownIcon
                     className={`h-3.5 w-3.5 transition-transform ${isClosed ? "-rotate-90" : ""}`}

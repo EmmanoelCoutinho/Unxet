@@ -11,9 +11,11 @@ import {
   PlusIcon,
   SendIcon,
   StickyNoteIcon,
+  TargetIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+import { adChannelLabel, adLabel, adLink } from "../../ads/utils";
 import { toast } from "react-toastify";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { useOpenConversation } from "../../floatingChats/useOpenConversation";
@@ -703,6 +705,26 @@ const SummaryTab: React.FC<{
         {SOURCE_LABEL[deal.source]} em {shortDateTime(deal.createdAt)}
         {deal.createdBy && userNames[deal.createdBy] ? ` por ${userNames[deal.createdBy]}` : ""}
       </p>
+
+      {deal.adReferral && (
+        <p className="flex min-w-0 items-center gap-1.5 px-1 text-xs text-sky-700">
+          <TargetIcon className="h-3.5 w-3.5 flex-shrink-0 text-sky-600" />
+          <span className="min-w-0 truncate">
+            Veio do anúncio <strong className="font-semibold">{adLabel(deal.adReferral)}</strong> (
+            {adChannelLabel(deal.adReferral.channel)})
+          </span>
+          {adLink(deal.adReferral.sourceUrl) && (
+            <a
+              href={adLink(deal.adReferral.sourceUrl)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-shrink-0 font-medium hover:underline"
+            >
+              Ver
+            </a>
+          )}
+        </p>
+      )}
     </div>
   );
 };
@@ -968,6 +990,8 @@ const MessagesTab: React.FC<{
       {formOpen ? (
         <form onSubmit={submit} className="space-y-3 rounded-2xl border border-blue-200 bg-white p-4 ring-4 ring-blue-50">
           <textarea
+            spellCheck
+            lang="pt-BR"
             autoFocus
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -1117,6 +1141,8 @@ const HistoryTab: React.FC<{
     <div className="space-y-4">
       <form onSubmit={add} className="rounded-2xl border border-slate-200 bg-white p-3">
         <textarea
+          spellCheck
+          lang="pt-BR"
           value={note}
           onChange={(event) => setNote(event.target.value)}
           rows={2}

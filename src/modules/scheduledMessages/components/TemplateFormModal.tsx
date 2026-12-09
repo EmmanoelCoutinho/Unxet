@@ -222,6 +222,8 @@ export const TemplateFormModal: React.FC<{
                   </span>
                 </div>
                 <textarea
+                  spellCheck
+                  lang="pt-BR"
                   id="template-body"
                   ref={bodyRef}
                   value={body}

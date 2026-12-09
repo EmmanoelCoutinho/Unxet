@@ -421,6 +421,8 @@ export const AppointmentModal: React.FC<{
             Observações <span className="font-normal text-slate-400">(opcional)</span>
           </label>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id="appt-notes"
             rows={2}
             maxLength={1000}

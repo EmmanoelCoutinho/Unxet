@@ -1,5 +1,6 @@
 import React from "react";
-import { AlarmClockIcon, HourglassIcon, MegaphoneIcon, MessageCircleIcon } from "lucide-react";
+import { AlarmClockIcon, HourglassIcon, MegaphoneIcon, MessageCircleIcon, TargetIcon } from "lucide-react";
+import { adLabel } from "../../ads/utils";
 import type { Deal } from "../types/leads";
 import { ContactAvatar } from "./ContactAvatar";
 import {
@@ -69,7 +70,14 @@ export const DealCard: React.FC<{
           </div>
 
           <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-slate-500">
-            {deal.source === "campaign" ? (
+            {deal.adReferral ? (
+              <span className="flex-shrink-0" title={`Veio do anúncio ${adLabel(deal.adReferral)}`}>
+                <TargetIcon
+                  className="h-3 w-3 text-sky-600"
+                  aria-label={`Veio do anúncio ${adLabel(deal.adReferral)}`}
+                />
+              </span>
+            ) : deal.source === "campaign" ? (
               <MegaphoneIcon className="h-3 w-3 flex-shrink-0 text-violet-500" aria-label="Veio de campanha" />
             ) : deal.source === "conversation" ? (
               <MessageCircleIcon className="h-3 w-3 flex-shrink-0 text-slate-400" aria-label="Veio de conversa" />

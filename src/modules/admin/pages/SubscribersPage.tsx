@@ -574,6 +574,8 @@ const EditSubscriptionModal = ({
         <label className="block">
           <span className={labelClassName}>Observações</span>
           <textarea
+            spellCheck
+            lang="pt-BR"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={3}

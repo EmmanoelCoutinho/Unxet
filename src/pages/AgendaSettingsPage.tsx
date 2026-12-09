@@ -560,6 +560,8 @@ const RemindersSection: React.FC<{ clinicId: string | null }> = ({ clinicId }) =
                   Texto do lembrete
                 </label>
                 <textarea
+                  spellCheck
+                  lang="pt-BR"
                   id="reminder-message"
                   ref={messageRef}
                   rows={4}

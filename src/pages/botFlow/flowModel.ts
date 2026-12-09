@@ -12,7 +12,8 @@ import {
 export type FlowAction = "" | "stage" | "human" | "message" | "end";
 
 // "menu": mensagem com botões. "ai": a IA conversa com o cliente.
-export type FlowStageKind = "menu" | "ai";
+// "catalog": lista os produtos do Catálogo e manda as fotos do escolhido.
+export type FlowStageKind = "menu" | "ai" | "catalog";
 
 export type FlowStage = {
   id: string;
@@ -20,7 +21,8 @@ export type FlowStage = {
   isRoot: boolean;
   kind: FlowStageKind;
   name: string;
-  // Na etapa de IA é a mensagem de abertura (opcional)
+  // Na etapa de IA é a mensagem de abertura e no Catálogo o texto da lista
+  // (opcionais)
   message: string;
   nodeKey: string;
   aiInstructions: string;
@@ -29,6 +31,8 @@ export type FlowStage = {
   aiAgenda: boolean;
   // Etapa de IA: põe o cliente no funil de vendas
   aiFunnel: boolean;
+  // Etapa de IA: procura produtos no Catálogo e manda as fotos
+  aiCatalog: boolean;
   // Etapa com botões que ficou sem nenhum: o que acontece depois da mensagem.
   // "end": o bot encerra. "handoff": passa a conversa para a equipe
   // (node_type "handoff"), respeitando o rodízio do setor.
@@ -103,7 +107,7 @@ export const fromRows = (
     id: n.id,
     isNew: false,
     isRoot: n.node_key === BOT_ROOT_NODE_KEY,
-    kind: n.node_type === "ai" ? "ai" : "menu",
+    kind: n.node_type === "ai" ? "ai" : n.node_type === "catalog" ? "catalog" : "menu",
     name: n.title ?? "",
     message: n.message ?? "",
     nodeKey: n.node_key,
@@ -111,6 +115,7 @@ export const fromRows = (
     aiDepartmentId: n.ai_handoff_department_id ?? "",
     aiAgenda: Boolean(n.ai_agenda_enabled),
     aiFunnel: Boolean(n.ai_funnel_enabled),
+    aiCatalog: Boolean(n.ai_catalog_enabled),
     afterMessage: n.node_type === "handoff" ? "handoff" : "end",
     handoffDepartmentId:
       n.node_type === "handoff" ? (n.ai_handoff_department_id ?? "") : "",
@@ -155,9 +160,12 @@ export const getOptionWarning = (o: FlowOption) => {
   return null;
 };
 
-// Na etapa de IA a abertura é opcional; o que ela precisa é saber o objetivo
+// Na etapa de IA a abertura é opcional; o que ela precisa é saber o objetivo.
+// O Catálogo tem texto padrão e não precisa de mais nada.
 export const isStageIncomplete = (state: FlowState, stage: FlowStage) =>
-  stage.kind === "ai"
+  stage.kind === "catalog"
+    ? false
+    : stage.kind === "ai"
     ? !stage.aiInstructions.trim()
     : !stage.message.trim() ||
       optionsOf(state, stage.id).some((o) => getOptionWarning(o) !== null);
@@ -176,13 +184,14 @@ export const toStageColumns = (s: FlowStage, hasOptions = false) => ({
   node_type: isHandoffStage(s, hasOptions) ? "handoff" : s.kind,
   ai_instructions: s.kind === "ai" ? s.aiInstructions.trim() || null : null,
   ai_handoff_department_id:
-    s.kind === "ai"
+    s.kind !== "menu"
       ? s.aiDepartmentId || null
       : isHandoffStage(s, hasOptions)
         ? s.handoffDepartmentId || null
         : null,
   ai_agenda_enabled: s.kind === "ai" ? s.aiAgenda : false,
   ai_funnel_enabled: s.kind === "ai" ? s.aiFunnel : false,
+  ai_catalog_enabled: s.kind === "ai" ? s.aiCatalog : false,
 });
 
 // Colunas gravadas para um botão. `stageRealId` e `resolveStageId` trocam os
@@ -248,6 +257,7 @@ const stageSignature = (s: FlowStage) =>
     s.aiDepartmentId,
     s.aiAgenda,
     s.aiFunnel,
+    s.aiCatalog,
     s.afterMessage,
     s.handoffDepartmentId,
   ]);

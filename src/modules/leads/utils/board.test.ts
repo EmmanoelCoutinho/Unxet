@@ -29,6 +29,7 @@ const deal = (overrides: Partial<Deal>): Deal => ({
   source: "manual",
   sourceConversationId: null,
   sourceCampaignId: null,
+  adReferral: null,
   status: "open",
   lostReasonId: null,
   lostNote: null,

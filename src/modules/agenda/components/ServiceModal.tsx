@@ -123,6 +123,8 @@ export const ServiceModal: React.FC<{
             Descrição para a IA <span className="font-normal text-slate-400">(opcional)</span>
           </label>
           <textarea
+            spellCheck
+            lang="pt-BR"
             id="svc-description"
             rows={2}
             maxLength={500}

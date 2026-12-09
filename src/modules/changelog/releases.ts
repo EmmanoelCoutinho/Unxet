@@ -78,6 +78,68 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-09",
+    changes: [
+      {
+        kind: "new",
+        text: "Importar contatos: na Carteira de clientes, o botão Importar contatos traz sua base por planilha (.xlsx ou .csv) ou pela agenda do celular (.vcf). Quem usa WhatsApp por QR Code também pode buscar os contatos do próprio aparelho. Antes de gravar, você confere a lista; quem já está na Carteira não é duplicado. Nos cargos personalizados, a permissão nova é Importar contatos.",
+      },
+      {
+        kind: "fixed",
+        text: "A Carteira de clientes voltou a abrir quando há cliente sem nome: no lugar do nome aparece o telefone.",
+      },
+      {
+        kind: "new",
+        text: "Origem dos anúncios: quando o cliente chega por um anúncio do Facebook ou do Instagram que abre o WhatsApp, o Instagram ou o Messenger, a conversa mostra \"Veio do anúncio\" com o nome dele, e a negociação criada no funil guarda o anúncio. Em Relatórios, a aba Anúncios mostra leads, negociações, vendas, conversão e valor ganho de cada anúncio.",
+      },
+      {
+        kind: "new",
+        text: "Logo da empresa: em Configurações > Dados da empresa, o administrador envia a logo, que aparece ao lado do nome da empresa no topo do app para toda a equipe.",
+      },
+      {
+        kind: "new",
+        text: "Segmento da empresa: em Dados da empresa, escolha Imobiliária, Veículos, Moda e roupas ou Outro. Na imobiliária, o Catálogo vira Imóveis, com venda ou aluguel, tipo, quartos, vagas, área, condomínio, IPTU e localização; em veículos, marca, modelo, ano, quilometragem e câmbio; em moda, tamanhos e cores.",
+      },
+      {
+        kind: "improved",
+        text: "Assistente de IA procura no Catálogo com filtros, como \"apartamento de 2 quartos até R$ 500 mil no Centro\", e as fotos enviadas pelo bot, pela IA ou pelo anexo da conversa levam os dados do imóvel, do veículo ou do produto.",
+      },
+      {
+        kind: "new",
+        text: "Dados da empresa: em Configurações, o administrador cadastra e edita nome, razão social, CNPJ ou CPF, telefone, e-mail, site e endereço da empresa. O nome da empresa agora aparece no topo do app para toda a equipe.",
+        adminOnly: true,
+      },
+      {
+        kind: "new",
+        text: "Catálogo: cadastre seus produtos com nome, preço, descrição e até 10 fotos, e encontre qualquer um pela busca. Fica no menu, em Vendas e marketing.",
+      },
+      {
+        kind: "new",
+        text: "Bots: a nova etapa \"Catálogo\" mostra a lista de produtos ao cliente e envia as fotos, o preço e a descrição do que ele escolher.",
+      },
+      {
+        kind: "new",
+        text: "Assistente de IA: com a opção \"Pode mostrar o Catálogo\" na etapa de IA do bot, a IA procura os produtos, informa o preço e manda as fotos na conversa.",
+      },
+      {
+        kind: "new",
+        text: "Conversas: \"Produto\" no botão de anexos envia ao cliente as fotos de um produto do Catálogo, com nome, preço e descrição. No cadastro, o preço é digitado só com números e já aparece em reais.",
+      },
+      {
+        kind: "improved",
+        text: "Assistente de IA lembra o nome do cliente: quando ele diz como se chama, nos próximos atendimentos a IA chama o cliente pelo nome sem perguntar de novo. O nome no cadastro continua sendo o que a equipe escolheu, e o nome editado pela equipe na Carteira de clientes também vale para a IA.",
+      },
+      {
+        kind: "improved",
+        text: "Assistente de IA recebe um resumo dos atendimentos anteriores do cliente, para dar continuidade sem perguntar de novo o que ele já contou.",
+      },
+      {
+        kind: "improved",
+        text: "Assistente de IA lembra do atendimento inteiro, até o limite de respostas por atendimento configurado, em vez de só das últimas mensagens.",
+      },
+    ],
+  },
+  {
     date: "2026-12-08",
     changes: [
       {
