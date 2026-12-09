@@ -13,7 +13,7 @@ type ContactNoteRow = Omit<ContactNote, "user_name">;
 type DbContactRow = {
   id: string;
   clinic_id: string;
-  name: string;
+  name: string | null;
   phone: string;
   image_url: string | null;
   email?: string | null;

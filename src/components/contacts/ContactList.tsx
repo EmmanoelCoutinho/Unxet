@@ -18,6 +18,7 @@ import type {
 import {
   channelLabels,
   formatDateTime,
+  contactDisplayName,
   getInitials,
   statusLabels,
 } from "./contactLabels";
@@ -123,7 +124,7 @@ export const ContactList: React.FC<ContactListProps> = ({
                       {contact.avatar_url ? (
                         <SecureImage
                           src={contact.avatar_url}
-                          alt={contact.name}
+                          alt={contactDisplayName(contact)}
                           className="h-full w-full object-cover"
                           fallback={getInitials(contact.name)}
                         />
@@ -137,7 +138,7 @@ export const ContactList: React.FC<ContactListProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-gray-950">
-                            {contact.name}
+                            {contactDisplayName(contact)}
                           </p>
                           <p className="truncate text-xs text-gray-500">
                             {contact.phone}

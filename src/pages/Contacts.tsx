@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftIcon, UserPlusIcon } from "lucide-react";
+import { ArrowLeftIcon, UploadIcon, UserPlusIcon } from "lucide-react";
 import { Button } from "../components/ui/Button";
+import { ImportContactsModal } from "../modules/contacts/components/ImportContactsModal";
 import { StartConversationModal } from "../modules/contacts/components/StartConversationModal";
 import { toast } from "react-toastify";
 import { useSearchParams } from "react-router-dom";
@@ -32,7 +33,7 @@ const DEFAULT_FILTERS: ContactListFilters = {
 
 export const ContactsPage: React.FC = () => {
   const { authUser } = useAuth();
-  const { clinicId, loading: clinicLoading } = useClinic();
+  const { clinicId, loading: clinicLoading, can } = useClinic();
   const tenantId = clinicId;
   const [filters, setFilters] = useState<ContactListFilters>(DEFAULT_FILTERS);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
@@ -40,6 +41,7 @@ export const ContactsPage: React.FC = () => {
   const isBelowLg = useIsBelowLg();
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
   const [newContactOpen, setNewContactOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   // "Ver contato" da conversa abre a Carteira em /contacts?contato=<id>. O
   // cliente pode não estar na página atual da lista, então vem pelo id.
@@ -176,15 +178,27 @@ export const ContactsPage: React.FC = () => {
               {emptyStateLabel}
             </span>
           ) : clinicId ? (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setNewContactOpen(true)}
-              className="inline-flex items-center gap-1.5 self-start px-4 sm:self-auto"
-            >
-              <UserPlusIcon className="h-4 w-4" />
-              Novo cliente
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              {can("contacts.import") && (
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100"
+                >
+                  <UploadIcon className="h-4 w-4" />
+                  Importar contatos
+                </button>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setNewContactOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4"
+              >
+                <UserPlusIcon className="h-4 w-4" />
+                Novo cliente
+              </Button>
+            </div>
           ) : null}
         </header>
 
@@ -217,6 +231,10 @@ export const ContactsPage: React.FC = () => {
           </>
         )}
       </div>
+
+      {importOpen && clinicId && (
+        <ImportContactsModal clinicId={clinicId} onClose={() => setImportOpen(false)} />
+      )}
 
       {newContactOpen && clinicId && (
         <StartConversationModal

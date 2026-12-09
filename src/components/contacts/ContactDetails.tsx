@@ -19,6 +19,7 @@ import {
   channelLabels,
   commercialStatusLabels,
   formatDateTime,
+  contactDisplayName,
   getInitials,
   statusLabels,
 } from "./contactLabels";
@@ -88,7 +89,7 @@ export const ContactDetails: React.FC<ContactDetailsProps> = ({
               {contact.avatar_url ? (
                 <SecureImage
                   src={contact.avatar_url}
-                  alt={contact.name}
+                  alt={contactDisplayName(contact)}
                   className="h-full w-full object-cover"
                   fallback={getInitials(contact.name)}
                 />
@@ -98,7 +99,7 @@ export const ContactDetails: React.FC<ContactDetailsProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="break-words text-lg font-semibold text-gray-950 sm:text-xl">
-                {contact.name}
+                {contactDisplayName(contact)}
               </h2>
               <p className="mt-1 text-sm text-gray-500">{contact.phone}</p>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -185,13 +186,13 @@ export const ContactDetails: React.FC<ContactDetailsProps> = ({
       <ContactConversations
         clinicId={contact.tenant_id}
         contactId={contact.id}
-        contactName={contact.name}
+        contactName={contactDisplayName(contact)}
         contactPhone={contact.phone}
       />
 
       <ContactScheduledMessages
         contactId={contact.id}
-        contactName={contact.name}
+        contactName={contactDisplayName(contact)}
         hasPhone={/\d{10,}/.test(String(contact.phone ?? "").replace(/\D/g, ""))}
       />
 

@@ -76,6 +76,14 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
     kind: "new",
+    text: "Importar contatos: na Carteira de clientes, o botão Importar contatos traz sua base por planilha (.xlsx ou .csv) ou pela agenda do celular (.vcf). Quem usa WhatsApp por QR Code também pode buscar os contatos do próprio aparelho. Antes de gravar, você confere a lista; quem já está na Carteira não é duplicado. Nos cargos personalizados, a permissão nova é Importar contatos.",
+  },
+  {
+    kind: "fixed",
+    text: "A Carteira de clientes voltou a abrir quando há cliente sem nome: no lugar do nome aparece o telefone.",
+  },
+  {
+    kind: "new",
     text: "Origem dos anúncios: quando o cliente chega por um anúncio do Facebook ou do Instagram que abre o WhatsApp, o Instagram ou o Messenger, a conversa mostra \"Veio do anúncio\" com o nome dele, e a negociação criada no funil guarda o anúncio. Em Relatórios, a aba Anúncios mostra leads, negociações, vendas, conversão e valor ganho de cada anúncio.",
   },
   {
