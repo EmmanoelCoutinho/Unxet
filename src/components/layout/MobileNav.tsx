@@ -6,6 +6,7 @@ import {
   formatUnreadBadge,
   groupSidebarItems,
   isSidebarItemActive,
+  NewBadge,
   useClosedSidebarGroups,
   useSidebarNavigation,
   type SidebarItem,
@@ -68,6 +69,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       >
         <Icon className="h-5 w-5 flex-shrink-0" />
         <span className="truncate">{item.label}</span>
+        {item.isNew && <NewBadge />}
         {item.showsInternalUnread && internalUnread > 0 && (
           <span className="ml-auto flex-shrink-0 rounded-full bg-[#0A84FF] px-2 py-0.5 text-xs font-semibold text-white">
             {formatUnreadBadge(internalUnread)}
@@ -146,6 +148,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                     {isClosed && (hasActive || hasUnread) && (
                       <span className="h-1.5 w-1.5 rounded-full bg-[#0A84FF]" aria-label="Tem item ativo ou mensagem nova" />
                     )}
+                    {isClosed && group.items.some((item) => item.isNew) && <NewBadge />}
                   </span>
                   <ChevronDownIcon
                     className={`h-4 w-4 transition-transform ${isClosed ? "-rotate-90" : ""}`}
