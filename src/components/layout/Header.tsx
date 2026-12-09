@@ -7,6 +7,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useClinic } from "../../contexts/ClinicContext";
 import { ProfileModal } from "./ProfileModal";
 import { MobileNav } from "./MobileNav";
+import { useSidebarNavigation } from "./AppSidebar";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { useInternalUnreadTotal } from "../../modules/internalChat/hooks/useInternalChat";
 import { NotificationBell } from "../../modules/notifications/NotificationBell";
@@ -45,6 +46,8 @@ export const Header = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
   const internalUnread = useInternalUnreadTotal();
+  // Tela nova no menu (etiqueta "Novo"): o celular só vê o botão do menu
+  const hasNewMenuItem = useSidebarNavigation().items.some((item) => item.isNew);
   const isAdmin = profile?.role === "admin";
   const supportUrl = useMemo(
     () => buildSupportWhatsappUrl(UNXET_WHATSAPP, clinic?.name),
@@ -90,8 +93,12 @@ export const Header = () => {
           >
             <MenuIcon className="h-6 w-6" />
             {/* O menu fica fechado no celular: sinaliza mensagem interna não lida */}
-            {internalUnread > 0 && (
+            {internalUnread > 0 ? (
               <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-[#0A84FF] ring-2 ring-white" />
+            ) : (
+              hasNewMenuItem && (
+                <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+              )
             )}
           </button>
           <Link to="/inbox" className="flex items-center gap-2 select-none">
