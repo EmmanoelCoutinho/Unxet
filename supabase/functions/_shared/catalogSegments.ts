@@ -214,6 +214,36 @@ const cleanValue = (field: SegmentField, raw: unknown): unknown => {
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
+const isBlank = (raw: unknown) =>
+  raw === undefined ||
+  raw === null ||
+  (typeof raw === "string" && !raw.trim()) ||
+  (Array.isArray(raw) && raw.length === 0);
+
+/** Faixa aceita pelo campo, para a mensagem de erro ("entre 0 e 50"). */
+const rangeHint = (field: SegmentField) => {
+  if (field.type === "postal_code") return "use os 8 números do CEP";
+  if (field.type === "money") return "use um valor em reais";
+  if (field.min === undefined || field.max === undefined) return "confira o valor";
+  const fmt = (n: number) => n.toLocaleString("pt-BR");
+  return `use ${field.integer ? "um número inteiro" : "um número"} entre ${fmt(field.min)} e ${fmt(field.max)}`;
+};
+
+/**
+ * Campos do segmento que foram preenchidos mas seriam descartados ao salvar
+ * (fora da faixa, CEP incompleto...). O cadastro avisa em vez de perder o
+ * valor em silêncio.
+ */
+export const rejectedAttributeFields = (
+  segment: unknown,
+  raw: unknown,
+): Array<{ key: string; label: string; hint: string }> => {
+  if (!isPlainObject(raw)) return [];
+  return segmentFields(segment)
+    .filter((field) => !isBlank(raw[field.key]) && cleanValue(field, raw[field.key]) === undefined)
+    .map((field) => ({ key: field.key, label: field.label, hint: rangeHint(field) }));
+};
+
 /**
  * Só valores válidos dos campos do segmento. Com keepOtherSegments, guarda
  * também os campos de outros segmentos (a empresa trocou de segmento e não

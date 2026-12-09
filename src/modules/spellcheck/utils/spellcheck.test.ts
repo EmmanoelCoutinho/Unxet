@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { extractWords, wordAt } from "./words";
-import { edits1, matchCase, rankSuggestions, stripAccents } from "./suggestions";
+import { edits1, matchCase, rankSuggestions, soundKey, stripAccents } from "./suggestions";
 import {
   addPersonalWord,
   isPersonalWord,
@@ -66,6 +66,15 @@ describe("sugestões", () => {
   it("só faltou acento vem primeiro", () => {
     expect(rankSuggestions("voce", ["vice", "você"], isValid)[0]).toBe("você");
     expect(rankSuggestions("orcamento", [], isValid)[0]).toBe("orçamento");
+  });
+
+  it("erro de som igual (s/z, ç/ss, x/ch, g/j) vem antes de outra palavra parecida", () => {
+    const valid = (w: string) => ["visita", "vizinha", "tizita", "xícara", "jeito", "exceção"].includes(w);
+    expect(rankSuggestions("vizita", ["vizinha", "visita", "tizita"], valid)[0]).toBe("visita");
+    expect(rankSuggestions("chícara", ["xícara"], valid)[0]).toBe("xícara");
+    expect(soundKey("geito")).toBe(soundKey("jeito"));
+    expect(soundKey("excessão")).toBe(soundKey("exceção"));
+    expect(soundKey("acessor")).toBe(soundKey("assessor"));
   });
 
   it("mantém a maiúscula inicial e não repete", () => {
