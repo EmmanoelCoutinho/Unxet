@@ -78,6 +78,15 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-11",
+    changes: [
+      {
+        kind: "improved",
+        text: "A aba do Chat da equipe na lateral da tela tem um X para fechar. Fechada, fica só uma setinha na borda para trazê-la de volta, e a setinha fica azul quando chega mensagem nova.",
+      },
+    ],
+  },
+  {
     date: "2026-12-09",
     changes: [
       {

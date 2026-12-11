@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronDownIcon,
+  ChevronLeftIcon,
   Maximize2Icon,
   MessagesSquareIcon,
   Volume2Icon,
   VolumeXIcon,
+  XIcon,
 } from "lucide-react";
 import {
   readInternalChatSoundEnabled,
@@ -20,6 +22,7 @@ import { useInternalChatDirectory } from "../hooks/useInternalChatDirectory";
 import { useInternalDockAvailable } from "./useInternalDockAvailable";
 import {
   DOCK_EXPANDED_WIDTH,
+  DOCK_HANDLE_WIDTH,
   DOCK_TAB_WIDTH,
   internalDock,
   useInternalDock,
@@ -204,7 +207,7 @@ const ExpandedDock: React.FC<{ threadId: string | null }> = ({ threadId }) => {
  */
 export function InternalChatDock() {
   const available = useInternalDockAvailable();
-  const { expanded, threadId } = useInternalDock();
+  const { expanded, hidden, threadId } = useInternalDock();
   const unread = useInternalUnreadTotal();
 
   useEffect(() => {
@@ -216,37 +219,80 @@ export function InternalChatDock() {
 
   if (expanded) return <ExpandedDock threadId={threadId} />;
 
+  const unreadLabel =
+    unread > 0
+      ? `, ${unread} ${unread === 1 ? "mensagem não lida" : "mensagens não lidas"}`
+      : "";
+
+  if (hidden) {
+    // Aba fechada no X: só uma setinha na borda para trazê-la de volta
+    return (
+      <button
+        type="button"
+        onClick={() => internalDock.showTab()}
+        style={{ width: DOCK_HANDLE_WIDTH }}
+        className={[
+          "pointer-events-auto fixed right-0 top-1/2 z-[36] flex h-12 -translate-y-1/2 animate-tab-in items-center justify-center rounded-l-lg border border-r-0 shadow-md transition-colors motion-reduce:animate-none",
+          unread > 0
+            ? "border-[#0A84FF] bg-[#0A84FF] text-white hover:bg-[#0066d6]"
+            : "border-gray-200 bg-white text-gray-500 hover:bg-gray-50 hover:text-gray-800",
+        ].join(" ")}
+        title="Mostrar o chat da equipe"
+        aria-label={`Mostrar o chat da equipe${unreadLabel}`}
+      >
+        <ChevronLeftIcon className="h-4 w-4 flex-shrink-0" />
+      </button>
+    );
+  }
+
   return (
     // Aba em pé no meio da borda direita: fora do rodapé, onde ficam o campo
     // de mensagem e os botões das telas
-    <button
-      type="button"
-      onClick={() => internalDock.open()}
+    <div
       style={{ width: DOCK_TAB_WIDTH }}
       className={[
-        "pointer-events-auto fixed right-0 top-1/2 z-[36] flex -translate-y-1/2 animate-tab-in flex-col motion-reduce:animate-none min-h-[220px] items-center justify-center gap-3 rounded-l-xl border border-r-0 py-5 shadow-lg transition-colors",
+        "pointer-events-auto fixed right-0 top-1/2 z-[36] flex -translate-y-1/2 animate-tab-in flex-col overflow-hidden rounded-l-xl border border-r-0 shadow-lg motion-reduce:animate-none",
         unread > 0
-          ? "border-[#0A84FF] bg-[#0A84FF] text-white hover:bg-[#0066d6]"
-          : "border-gray-200 bg-white text-gray-800 hover:bg-gray-50",
+          ? "border-[#0A84FF] bg-[#0A84FF] text-white"
+          : "border-gray-200 bg-white text-gray-800",
       ].join(" ")}
-      title="Chat da equipe"
-      aria-label={
-        unread > 0
-          ? `Abrir o chat da equipe, ${unread} ${unread === 1 ? "mensagem não lida" : "mensagens não lidas"}`
-          : "Abrir o chat da equipe"
-      }
     >
-      {unread > 0 && (
-        <span className="flex h-6 min-w-6 flex-shrink-0 items-center justify-center rounded-full bg-white px-1 text-xs font-bold leading-none text-[#0A84FF]">
-          {formatUnread(unread)}
+      <button
+        type="button"
+        onClick={() => internalDock.hideTab()}
+        className={[
+          "flex h-7 w-full flex-shrink-0 items-center justify-center transition-colors",
+          unread > 0
+            ? "text-white/80 hover:bg-white/15 hover:text-white"
+            : "text-gray-400 hover:bg-gray-100 hover:text-gray-700",
+        ].join(" ")}
+        title="Fechar a aba do chat da equipe"
+        aria-label="Fechar a aba do chat da equipe"
+      >
+        <XIcon className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => internalDock.open()}
+        className={[
+          "flex min-h-[200px] w-full flex-col items-center justify-center gap-3 pb-5 pt-2 transition-colors",
+          unread > 0 ? "hover:bg-[#0066d6]" : "hover:bg-gray-50",
+        ].join(" ")}
+        title="Chat da equipe"
+        aria-label={`Abrir o chat da equipe${unreadLabel}`}
+      >
+        {unread > 0 && (
+          <span className="flex h-6 min-w-6 flex-shrink-0 items-center justify-center rounded-full bg-white px-1 text-xs font-bold leading-none text-[#0A84FF]">
+            {formatUnread(unread)}
+          </span>
+        )}
+        <span className="rotate-180 whitespace-nowrap text-sm font-semibold [writing-mode:vertical-rl]">
+          Chat da equipe
         </span>
-      )}
-      <span className="rotate-180 whitespace-nowrap text-sm font-semibold [writing-mode:vertical-rl]">
-        Chat da equipe
-      </span>
-      <MessagesSquareIcon
-        className={`h-5 w-5 flex-shrink-0 ${unread > 0 ? "text-white" : "text-[#0A84FF]"}`}
-      />
-    </button>
+        <MessagesSquareIcon
+          className={`h-5 w-5 flex-shrink-0 ${unread > 0 ? "text-white" : "text-[#0A84FF]"}`}
+        />
+      </button>
+    </div>
   );
 }
