@@ -19,6 +19,7 @@ export const catalogErrorMessage = (err: unknown, fallback: string) => {
 };
 
 type ProductRow = {
+  code: number;
   id: string;
   name: string;
   // numeric chega como texto ou número pelo PostgREST
@@ -31,6 +32,7 @@ type ProductRow = {
 
 const mapProduct = (row: ProductRow): Product => ({
   id: row.id,
+  code: row.code,
   name: row.name,
   price: row.price === null ? null : Number(row.price),
   description: row.description,
@@ -50,7 +52,7 @@ export const listProducts = async (params: {
   const from = params.page * PRODUCTS_PAGE;
   let query = supabase
     .from("products")
-    .select("id, name, price, description, active, attributes, product_images(storage_path, position)", { count: "exact" })
+    .select("id, code, name, price, description, active, attributes, product_images(storage_path, position)", { count: "exact" })
     .eq("clinic_id", params.clinicId);
   if (params.status !== "all") query = query.eq("active", params.status === "active");
   for (const word of searchWords(params.search)) query = query.ilike("search_text", `%${word}%`);
