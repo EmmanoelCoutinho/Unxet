@@ -36,6 +36,7 @@ import "react-toastify/dist/ReactToastify.css";
 import type { PlanFeature } from "./constants/plans";
 import type { Permission } from "./modules/roles/permissions";
 import { PlanUpgradeNotice } from "./components/PlanUpgradeNotice";
+import { INSTAGRAM_POSTS_ENABLED } from "./lib/instagramFlag";
 
 // Telas fora do atendimento do dia a dia são baixadas só quando abertas
 const InboxAnalyticsDashboard = lazy(() =>
@@ -94,6 +95,7 @@ const QuickMessagesPage = lazy(() =>
 const FileLibraryPage = lazy(() => import("./pages/FileLibraryPage"));
 const AgendaPage = lazy(() => import("./pages/AgendaPage"));
 const CatalogPage = lazy(() => import("./pages/CatalogPage"));
+const InstagramPage = lazy(() => import("./pages/InstagramPage"));
 const AgendaSettingsPage = lazy(() => import("./pages/AgendaSettingsPage"));
 const BlockedContactsPage = lazy(() => import("./pages/BlockedContactsPage"));
 const TutorialsPage = lazy(() => import("./pages/TutorialsPage"));
@@ -309,6 +311,9 @@ function RoutedApp() {
             <Route path="files" element={<FileLibraryPage />} />
             <Route path="agenda" element={<AgendaPage />} />
             <Route path="catalog" element={<PlanGate feature="catalog"><CatalogPage /></PlanGate>} />
+            {INSTAGRAM_POSTS_ENABLED && (
+              <Route path="instagram" element={<RequirePermission permission="catalog.manage"><PlanGate feature="catalog"><InstagramPage /></PlanGate></RequirePermission>} />
+            )}
             <Route path="agenda/settings" element={<RequirePermission permission="agenda.manage"><AgendaSettingsPage /></RequirePermission>} />
             <Route path="blocked" element={<RequirePermission permission="contacts.block"><BlockedContactsPage /></RequirePermission>} />
             <Route path="tutorials" element={<TutorialsPage />} />

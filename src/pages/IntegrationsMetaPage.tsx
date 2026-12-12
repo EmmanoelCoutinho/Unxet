@@ -283,6 +283,9 @@ export const MetaIntegrationsPage: React.FC = () => {
       "pages_messaging",
       "instagram_basic",
       "instagram_manage_messages",
+      "instagram_content_publish",
+      "instagram_manage_comments",
+      "instagram_manage_insights",
       "business_management",
     ].join(",");
 

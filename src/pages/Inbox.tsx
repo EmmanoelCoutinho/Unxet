@@ -36,6 +36,7 @@ export const Inbox: React.FC = () => {
     location.pathname.startsWith("/inbox/leads") ||
     location.pathname.startsWith("/inbox/agenda") ||
     location.pathname.startsWith("/inbox/catalog") ||
+    location.pathname.startsWith("/inbox/instagram") ||
     location.pathname.startsWith("/inbox/campaigns");
 
   const activeConversationId = useMatch("/inbox/chat/:id")?.params.id ?? null;

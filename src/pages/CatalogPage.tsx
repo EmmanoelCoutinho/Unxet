@@ -13,6 +13,7 @@ import { useCatalogActions, useProducts } from "../modules/catalog/hooks/useCata
 import type { Product, ProductStatusFilter } from "../modules/catalog/types";
 import { priceLabel } from "../modules/catalog/utils/catalog";
 import { attributeSummary, segmentInfo } from "../../supabase/functions/_shared/catalogSegments.ts";
+import { INSTAGRAM_POSTS_ENABLED } from "../lib/instagramFlag";
 
 const noPhoto = (
   <div className="flex h-full w-full items-center justify-center text-slate-300">
@@ -63,8 +64,10 @@ const ProductCard: React.FC<{
       )}
       {canManage && (
         <div className="mt-auto flex items-center justify-end gap-1 pt-2">
-          <span className="mr-auto text-[11px] font-medium text-slate-400">Cód. {product.code}</span>
-          {product.photos.length > 0 && (
+          {INSTAGRAM_POSTS_ENABLED && (
+            <span className="mr-auto text-[11px] font-medium text-slate-400">Cód. {product.code}</span>
+          )}
+          {INSTAGRAM_POSTS_ENABLED && product.photos.length > 0 && (
             <button
               type="button"
               onClick={onInstagram}
@@ -266,7 +269,7 @@ const CatalogPage: React.FC = () => {
           onClose={() => setEditing(null)}
         />
       )}
-      {posting && clinicId && (
+      {INSTAGRAM_POSTS_ENABLED && posting && clinicId && (
         <InstagramPostModal key={posting.id} clinicId={clinicId} product={posting} onClose={() => setPosting(null)} />
       )}
     </div>

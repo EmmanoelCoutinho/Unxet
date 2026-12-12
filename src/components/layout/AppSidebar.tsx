@@ -1,9 +1,11 @@
 import { AI_ASSISTANT_ENABLED } from "../../lib/aiAssistantFlag";
+import { INSTAGRAM_POSTS_ENABLED } from "../../lib/instagramFlag";
 import React, { useCallback, useEffect, useState } from "react";
 import { isNewFeature, markFeatureSeen, useSeenNewFeatures } from "../../lib/newFeatureBadge";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ActivityIcon,
+  InstagramIcon,
   BanIcon,
   BotIcon,
   Building2Icon,
@@ -171,6 +173,19 @@ const allSidebarItems: SidebarItem[] = [
     // Lançado na 2.30.0 (dez/2026)
     newBadge: { id: "catalog", until: "2027-01-15" },
   },
+  // Escondido na produção até a Meta aprovar (ver lib/instagramFlag)
+  ...(INSTAGRAM_POSTS_ENABLED
+    ? [
+        {
+          label: "Instagram",
+          icon: InstagramIcon,
+          path: "/inbox/instagram",
+          permission: "catalog.manage" as const,
+          planFeature: "catalog" as const,
+          group: "vendas" as const,
+        },
+      ]
+    : []),
   {
     label: "Campanhas",
     icon: MegaphoneIcon,
