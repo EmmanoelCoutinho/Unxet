@@ -219,12 +219,12 @@ export const ProductModal: React.FC<{
                 className="relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
               >
                 {photo.previewUrl ? (
-                  <img src={photo.previewUrl} alt={`Foto ${index + 1}`} className="h-full w-full object-cover" />
+                  <img src={photo.previewUrl} alt={`Foto ${index + 1}`} className="absolute inset-0 h-full w-full object-cover" />
                 ) : (
                   <SecureImage
                     src={productPhotoUrl(photo.path!)}
                     alt={`Foto ${index + 1}`}
-                    className="h-full w-full object-cover"
+                    className="absolute inset-0 h-full w-full object-cover"
                     fallback={<div className="h-full w-full bg-slate-100" />}
                   />
                 )}
