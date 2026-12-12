@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CopyIcon, DownloadIcon, RotateCcwIcon, SendIcon, SparklesIcon } from "lucide-react";
+import { CopyIcon, DownloadIcon, ExternalLinkIcon, InstagramIcon, RotateCcwIcon, SendIcon, SparklesIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button } from "../../../components/ui/Button";
 import { SecureImage } from "../../../components/ui/SecureImage";
@@ -17,6 +18,7 @@ import {
   type PostContext,
 } from "../api/instagramPost";
 import { instagramPhotoName } from "../utils/instagramImage";
+import { fetchInstagramStatus, publishToInstagram } from "../../instagram/api/instagram";
 import type { Product } from "../types";
 import {
   INSTAGRAM_CAPTION_MAX,
@@ -72,7 +74,12 @@ export const InstagramPostModal: React.FC<{
   const [fitFrame, setFitFrame] = useState(true);
   const [caption, setCaption] = useState("");
   const [aiRewritten, setAiRewritten] = useState(false);
-  const [busy, setBusy] = useState<"prepare" | "download" | "ai" | null>(null);
+  const [busy, setBusy] = useState<"prepare" | "download" | "ai" | "publish" | null>(null);
+  // Conta do Instagram ligada em Integrações (null = ainda vendo)
+  const [igAccount, setIgAccount] = useState<{ connected: boolean; username: string | null } | null>(null);
+  // Publicar é público: o primeiro toque pede confirmação
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [publishedLink, setPublishedLink] = useState<string | null>(null);
   // Fotos já preparadas para o compartilhamento (o navegador só abre o
   // compartilhamento logo depois do toque, sem esperar o preparo)
   const [prepared, setPrepared] = useState<File[] | null>(null);
@@ -100,12 +107,24 @@ export const InstagramPostModal: React.FC<{
   }, [clinicId]);
 
   useEffect(() => {
+    let alive = true;
+    fetchInstagramStatus(clinicId)
+      .then((status) => alive && setIgAccount(status))
+      .catch(() => alive && setIgAccount({ connected: false, username: null }));
+    return () => {
+      alive = false;
+    };
+  }, [clinicId]);
+
+  useEffect(() => {
     setCaption(baseCaption);
     setAiRewritten(false);
   }, [baseCaption]);
 
   // Mudou foto ou formato: prepara de novo
   useEffect(() => setPrepared(null), [selected, fitFrame]);
+  // Mudou o post: a confirmação vale para o que está na tela
+  useEffect(() => setConfirmPublish(false), [selected, caption]);
 
   const toggle = (path: string) => {
     setSelected((current) => {
@@ -200,6 +219,34 @@ export const InstagramPostModal: React.FC<{
     }
   };
 
+  const publish = async () => {
+    if (!confirmPublish) {
+      setConfirmPublish(true);
+      return;
+    }
+    setConfirmPublish(false);
+    setBusy("publish");
+    try {
+      // Pela API vai sempre em 4:5: o carrossel corta tudo pelo formato da primeira foto
+      const photos: Blob[] = [];
+      for (const path of selected) photos.push(await instagramPhotoBlob(path, true));
+      const result = await publishToInstagram({
+        clinicId,
+        productId: product.id,
+        caption: caption.trim(),
+        photos,
+        sourcePhotos: selected,
+        aiRewritten,
+      });
+      setPublishedLink(result.permalink ?? "");
+      toast.success("Post publicado no Instagram.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível publicar no Instagram.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const rewrite = async () => {
     setBusy("ai");
     try {
@@ -218,7 +265,11 @@ export const InstagramPostModal: React.FC<{
   return (
     <AgendaModal
       title="Post do Instagram"
-      subtitle="Fotos e legenda prontas. Você confere e publica no Instagram."
+      subtitle={
+        igAccount?.connected
+          ? `Fotos e legenda prontas. Confira e publique em @${igAccount.username ?? "sua conta"}.`
+          : "Fotos e legenda prontas. Você confere e publica no Instagram."
+      }
       onClose={onClose}
       width="max-w-3xl"
     >
@@ -331,7 +382,34 @@ export const InstagramPostModal: React.FC<{
           </div>
         </section>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+        {publishedLink !== null && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <span className="font-medium">Publicado no Instagram.</span>
+            {publishedLink && (
+              <a
+                href={publishedLink}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline"
+              >
+                Ver no Instagram
+                <ExternalLinkIcon className="h-3.5 w-3.5" />
+              </a>
+            )}
+          </div>
+        )}
+
+        {igAccount && !igAccount.connected && (
+          <p className="text-xs text-slate-500">
+            Para publicar direto daqui,{" "}
+            <Link to="/inbox/settings/integrations/meta" className="font-semibold text-blue-700 hover:underline">
+              conecte o Instagram da empresa
+            </Link>
+            .
+          </p>
+        )}
+
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button
             type="button"
             variant="ghost"
@@ -361,6 +439,21 @@ export const InstagramPostModal: React.FC<{
             >
               <SendIcon className="h-4 w-4" />
               {busy === "prepare" ? "Preparando fotos..." : prepared ? "Compartilhar no Instagram" : "Preparar para o Instagram"}
+            </Button>
+          )}
+          {igAccount?.connected && (
+            <Button
+              type="button"
+              onClick={() => void publish()}
+              disabled={!ready || locked}
+              className={`inline-flex items-center justify-center gap-2 ${confirmPublish ? "bg-pink-600 hover:bg-pink-700" : ""}`}
+            >
+              <InstagramIcon className="h-4 w-4" />
+              {busy === "publish"
+                ? "Publicando..."
+                : confirmPublish
+                  ? `Confirmar: publicar ${selected.length === 1 ? "1 foto" : `${selected.length} fotos`}`
+                  : "Publicar no Instagram"}
             </Button>
           )}
         </div>
