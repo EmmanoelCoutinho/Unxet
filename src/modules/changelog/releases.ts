@@ -78,6 +78,10 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     kind: "new",
     text: "Post do Instagram: no Catálogo, o botão do Instagram em cada item prepara o post com as fotos escolhidas (já no formato do feed, sem cortar) e a legenda pronta, com preço, destaques, WhatsApp, hashtags e o código do item. No celular, compartilhe direto no Instagram; no computador, copie a legenda e baixe as fotos. Com o Assistente com IA, dá para reescrever a legenda.",
   },
+  {
+    kind: "fixed",
+    text: "Catálogo: foto em pé como capa não deixa mais o card do item mais alto que os outros.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [

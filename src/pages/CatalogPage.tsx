@@ -35,7 +35,7 @@ const ProductCard: React.FC<{
           src={productPhotoUrl(product.photos[0])}
           alt={product.name}
           loading="lazy"
-          className={`h-full w-full object-cover ${product.active ? "" : "opacity-50"}`}
+          className={`absolute inset-0 h-full w-full object-cover ${product.active ? "" : "opacity-50"}`}
           fallback={noPhoto}
         />
       ) : (

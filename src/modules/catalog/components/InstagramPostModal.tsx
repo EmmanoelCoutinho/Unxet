@@ -255,7 +255,7 @@ export const InstagramPostModal: React.FC<{
                       src={productPhotoUrl(path)}
                       alt=""
                       loading="lazy"
-                      className={`h-full w-full ${fitFrame ? "object-contain" : "object-cover"}`}
+                      className={`absolute inset-0 h-full w-full ${fitFrame ? "object-contain" : "object-cover"}`}
                     />
                     {on && (
                       <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
