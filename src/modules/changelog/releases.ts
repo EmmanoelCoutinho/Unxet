@@ -74,6 +74,10 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
  */
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
+  {
+    kind: "new",
+    text: "Post do Instagram: no Catálogo, o botão do Instagram em cada item prepara o post com as fotos escolhidas (já no formato do feed, sem cortar) e a legenda pronta, com preço, destaques, WhatsApp, hashtags e o código do item. No celular, compartilhe direto no Instagram; no computador, copie a legenda e baixe as fotos. Com o Assistente com IA, dá para reescrever a legenda.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [

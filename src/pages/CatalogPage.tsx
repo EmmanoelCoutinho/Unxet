@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ImageIcon, PackageIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import { ImageIcon, InstagramIcon, PackageIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { toast } from "react-toastify";
 import { Button } from "../components/ui/Button";
 import { useConfirm } from "../components/ui/ConfirmDialog";
@@ -8,6 +8,7 @@ import { SecureImage } from "../components/ui/SecureImage";
 import { useClinic } from "../contexts/ClinicContext";
 import { catalogErrorMessage, productPhotoUrl } from "../modules/catalog/api/catalog";
 import { ProductModal } from "../modules/catalog/components/ProductModal";
+import { InstagramPostModal } from "../modules/catalog/components/InstagramPostModal";
 import { useCatalogActions, useProducts } from "../modules/catalog/hooks/useCatalog";
 import type { Product, ProductStatusFilter } from "../modules/catalog/types";
 import { priceLabel } from "../modules/catalog/utils/catalog";
@@ -25,7 +26,8 @@ const ProductCard: React.FC<{
   canManage: boolean;
   onEdit: () => void;
   onDelete: () => void;
-}> = ({ product, segment, canManage, onEdit, onDelete }) => (
+  onInstagram: () => void;
+}> = ({ product, segment, canManage, onEdit, onDelete, onInstagram }) => (
   <article className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
     <div className="relative aspect-square bg-slate-100">
       {product.photos[0] ? (
@@ -60,7 +62,19 @@ const ProductCard: React.FC<{
         <p className="line-clamp-2 break-words text-xs text-slate-500">{product.description}</p>
       )}
       {canManage && (
-        <div className="mt-auto flex justify-end gap-1 pt-2">
+        <div className="mt-auto flex items-center justify-end gap-1 pt-2">
+          <span className="mr-auto text-[11px] font-medium text-slate-400">Cód. {product.code}</span>
+          {product.photos.length > 0 && (
+            <button
+              type="button"
+              onClick={onInstagram}
+              aria-label={`Post do Instagram de ${product.name}`}
+              title="Post do Instagram"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-pink-50 hover:text-pink-600"
+            >
+              <InstagramIcon className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onEdit}
@@ -97,6 +111,7 @@ const CatalogPage: React.FC = () => {
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState<ProductStatusFilter>("all");
   const [editing, setEditing] = useState<{ product: Product | null } | null>(null);
+  const [posting, setPosting] = useState<Product | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(search.trim()), 300);
@@ -184,6 +199,7 @@ const CatalogPage: React.FC = () => {
               canManage={canManage}
               onEdit={() => setEditing({ product })}
               onDelete={() => void handleDelete(product)}
+              onInstagram={() => setPosting(product)}
             />
           ))}
         </div>
@@ -249,6 +265,9 @@ const CatalogPage: React.FC = () => {
           product={editing.product}
           onClose={() => setEditing(null)}
         />
+      )}
+      {posting && clinicId && (
+        <InstagramPostModal key={posting.id} clinicId={clinicId} product={posting} onClose={() => setPosting(null)} />
       )}
     </div>
   );
