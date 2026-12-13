@@ -3,11 +3,112 @@ import {
   asaasBaseUrl,
   asaasEnvironment,
   asaasErrorMessage,
+  buildInvoicePayload,
   interpretAsaasEvent,
+  invoiceStatusFromAsaas,
   methodFromBillingType,
   parseChargeInput,
   tokensMatch,
 } from "./asaas";
+
+describe("nota fiscal", () => {
+  it("traduz a situação da nota", () => {
+    expect(invoiceStatusFromAsaas("AUTHORIZED")).toBe("authorized");
+    expect(invoiceStatusFromAsaas("SYNCHRONIZED")).toBe("synchronized");
+    expect(invoiceStatusFromAsaas("PROCESSING_CANCELLATION")).toBe("processing_cancellation");
+    expect(invoiceStatusFromAsaas("CANCELLATION_DENIED")).toBe("cancellation_denied");
+    expect(invoiceStatusFromAsaas("QUALQUER")).toBeNull();
+    expect(invoiceStatusFromAsaas(undefined)).toBeNull();
+  });
+
+  it("nota autorizada traz número, PDF e XML", () => {
+    expect(
+      interpretAsaasEvent({
+        id: "evt_inv_1",
+        event: "INVOICE_AUTHORIZED",
+        invoice: {
+          id: "inv_1",
+          status: "AUTHORIZED",
+          payment: "pay_1",
+          number: "123",
+          pdfUrl: "https://x/nota.pdf",
+          xmlUrl: "https://x/nota.xml",
+          statusDescription: "",
+        },
+      }),
+    ).toEqual({
+      eventId: "evt_inv_1",
+      event: "INVOICE_AUTHORIZED",
+      chargeId: "pay_1",
+      providerStatus: "AUTHORIZED",
+      action: {
+        kind: "invoice",
+        invoiceId: "inv_1",
+        status: "authorized",
+        statusDescription: null,
+        number: "123",
+        pdfUrl: "https://x/nota.pdf",
+        xmlUrl: "https://x/nota.xml",
+      },
+    });
+  });
+
+  it("erro na nota guarda o motivo", () => {
+    const result = interpretAsaasEvent({
+      id: "evt_inv_2",
+      event: "INVOICE_ERROR",
+      invoice: { id: "inv_2", status: "ERROR", statusDescription: "Código de serviço inválido" },
+    });
+    expect(result?.action).toMatchObject({
+      kind: "invoice",
+      status: "error",
+      statusDescription: "Código de serviço inválido",
+    });
+  });
+
+  it("aviso de nota sem id ou situação conhecida é ignorado", () => {
+    expect(
+      interpretAsaasEvent({ id: "e", event: "INVOICE_CREATED", invoice: { status: "SCHEDULED" } })
+        ?.action,
+    ).toEqual({ kind: "ignore", reason: "nota sem id ou situação" });
+    expect(
+      interpretAsaasEvent({ id: "e", event: "INVOICE_UPDATED", invoice: { id: "inv", status: "NOVA" } })
+        ?.action,
+    ).toEqual({ kind: "ignore", reason: "nota sem id ou situação" });
+  });
+
+  it("monta o pedido da nota ligada à cobrança, com o código do Portal Nacional", () => {
+    const payload = buildInvoicePayload(
+      {
+        provider_charge_id: "pay_9",
+        amount: 199.9,
+        description: "Assinatura Unxet - Empresa X - 1 mês",
+        settings: {
+          municipal_service_code: "1.03",
+          municipal_service_name: null,
+          service_description: "Licença de uso do software Unxet (SaaS).",
+          observations: "",
+          iss: 0,
+          retain_iss: false,
+        },
+      },
+      "2026-12-13",
+    );
+    expect(payload).toEqual({
+      payment: "pay_9",
+      serviceDescription:
+        "Licença de uso do software Unxet (SaaS).\nAssinatura Unxet - Empresa X - 1 mês",
+      observations: "Pagamento recebido.",
+      value: 199.9,
+      deductions: 0,
+      effectiveDate: "2026-12-13",
+      municipalServiceCode: "1.03",
+      municipalServiceName: "1.03",
+      taxes: { retainIss: false, iss: 0, pis: 0, cofins: 0, csll: 0, inss: 0, ir: 0 },
+    });
+    expect(payload).not.toHaveProperty("municipalServiceId");
+  });
+});
 
 const CLINIC = "0b6f1e7a-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
 

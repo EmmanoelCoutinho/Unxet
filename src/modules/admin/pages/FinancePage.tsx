@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   Plus,
+  Receipt,
   RefreshCw,
   XCircle,
 } from "lucide-react";
@@ -30,8 +31,13 @@ import {
   CHARGE_STATUS_BADGE,
   CHARGE_STATUS_LABELS,
   ENVIRONMENT_LABELS,
+  FISCAL_INVOICE_BADGE,
+  FISCAL_INVOICE_LABELS,
   MIN_CHARGE_AMOUNT,
+  canCancelInvoice,
+  canRequestInvoice,
   chargeDescription,
+  isServiceCode,
   formatMonth,
   monthRange,
   paymentsCsv,
@@ -42,6 +48,7 @@ import {
   type BillingReport,
   type BillingType,
   type ChargeStatus,
+  type FiscalSettings,
   type IntegrationStatus,
   type WebhookEvent,
 } from "../lib/billing";
@@ -232,6 +239,7 @@ const ChargesSection = ({
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<BillingCharge | null>(null);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
+  const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
 
   const query = useQuery({ queryKey: CHARGES_KEY, queryFn: fetchCharges });
   const charges = useMemo(() => query.data?.charges ?? [], [query.data]);
@@ -277,6 +285,46 @@ const ChargesSection = ({
       return;
     }
     toast.success("Cobrança cancelada.");
+    refresh();
+  }
+
+  async function handleIssueInvoice(charge: BillingCharge) {
+    setInvoiceBusyId(charge.id);
+    const { error } = await adminSupabase.functions.invoke("billing-charge", {
+      body: { action: "issue_invoice", charge_id: charge.id },
+    });
+    setInvoiceBusyId(null);
+    refresh();
+    if (error) {
+      toast.error(
+        await functionErrorMessage(error, "Não foi possível pedir a nota."),
+      );
+      return;
+    }
+    toast.success("Nota pedida. A prefeitura confirma em alguns minutos.");
+  }
+
+  async function handleCancelInvoice(charge: BillingCharge) {
+    const ok = await confirm({
+      title: "Cancelar nota fiscal?",
+      description: `Nota ${charge.fiscal_invoice?.number ?? ""} de ${charge.clinic_name}. O pedido vai para a prefeitura, que pode negar o cancelamento. A cobrança continua paga.`,
+      confirmLabel: "Cancelar nota",
+      cancelLabel: "Voltar",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setInvoiceBusyId(charge.id);
+    const { error } = await adminSupabase.functions.invoke("billing-charge", {
+      body: { action: "cancel_invoice", charge_id: charge.id },
+    });
+    setInvoiceBusyId(null);
+    if (error) {
+      toast.error(
+        await functionErrorMessage(error, "Não foi possível cancelar a nota."),
+      );
+      return;
+    }
+    toast.success("Cancelamento pedido.");
     refresh();
   }
 
@@ -365,6 +413,9 @@ const ChargesSection = ({
                 charge={charge}
                 canceling={cancelingId === charge.id}
                 onCancel={() => handleCancel(charge)}
+                invoiceBusy={invoiceBusyId === charge.id}
+                onIssueInvoice={() => handleIssueInvoice(charge)}
+                onCancelInvoice={() => handleCancelInvoice(charge)}
               />
             ))}
           </ul>
@@ -393,11 +444,18 @@ const ChargeRow = ({
   charge,
   canceling,
   onCancel,
+  invoiceBusy,
+  onIssueInvoice,
+  onCancelInvoice,
 }: {
   charge: BillingCharge;
   canceling: boolean;
   onCancel: () => void;
+  invoiceBusy: boolean;
+  onIssueInvoice: () => void;
+  onCancelInvoice: () => void;
 }) => {
+  const invoice = charge.fiscal_invoice;
   const open = charge.status === "pending" || charge.status === "overdue";
   const method =
     charge.status === "paid" && charge.payment_method
@@ -432,6 +490,30 @@ const ChargeRow = ({
           {charge.net_amount !== null &&
             ` · líquido ${formatMoney(charge.net_amount)}`}
         </p>
+        {invoice && (
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+            <span
+              className={`rounded-full px-2 py-0.5 font-medium ${FISCAL_INVOICE_BADGE[invoice.status]}`}
+            >
+              {FISCAL_INVOICE_LABELS[invoice.status]}
+              {invoice.number ? ` nº ${invoice.number}` : ""}
+            </span>
+            {invoice.pdf_url && (
+              <a
+                href={invoice.pdf_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0A84FF] hover:underline"
+              >
+                PDF da nota
+              </a>
+            )}
+            {invoice.status_description &&
+              ["error", "cancellation_denied"].includes(invoice.status) && (
+                <span className="text-rose-700">{invoice.status_description}</span>
+              )}
+          </div>
+        )}
         {charge.status === "refunded" && (
           <p className="mt-1 flex items-center gap-1 text-xs text-rose-700">
             <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
@@ -470,6 +552,24 @@ const ChargeRow = ({
               disabled={canceling}
             >
               <XCircle className="h-4 w-4" />
+            </IconButton>
+          )}
+          {canRequestInvoice(charge) && (
+            <IconButton
+              label={invoice ? "Pedir a nota de novo" : "Emitir nota fiscal"}
+              onClick={onIssueInvoice}
+              disabled={invoiceBusy}
+            >
+              <Receipt className="h-4 w-4" />
+            </IconButton>
+          )}
+          {canCancelInvoice(charge) && (
+            <IconButton
+              label="Cancelar nota fiscal"
+              onClick={onCancelInvoice}
+              disabled={invoiceBusy}
+            >
+              <XCircle className="h-4 w-4 text-rose-600" />
             </IconButton>
           )}
         </div>
@@ -1303,6 +1403,17 @@ const IntegrationSection = ({
                 }
               />
             )}
+            {status.configured && status.connected && (
+              <StatusItem
+                ok={Boolean(status.fiscal_info_configured)}
+                label="Dados fiscais no Asaas"
+                value={
+                  status.fiscal_info_configured
+                    ? "Preenchidos"
+                    : "Faltam (Notas fiscais > Configurações, no Asaas)"
+                }
+              />
+            )}
             <StatusItem
               ok={status.webhook_configured}
               label="Token do webhook"
@@ -1315,6 +1426,8 @@ const IntegrationSection = ({
           </dl>
         )}
       </div>
+
+      <FiscalSettingsCard />
 
       <div className="space-y-3 rounded-xl bg-white p-4 text-sm shadow-sm ring-1 ring-gray-200">
         <h3 className="font-semibold text-gray-900">Como ligar</h3>
@@ -1331,7 +1444,7 @@ const IntegrationSection = ({
           </li>
           <li>
             No Asaas, em Integrações &gt; Webhooks, crie um webhook com esta
-            URL, o mesmo token e os eventos de cobrança:
+            URL, o mesmo token e os eventos de cobrança e de nota fiscal:
             <div className="mt-2 flex gap-2">
               <input
                 readOnly
@@ -1396,6 +1509,205 @@ const IntegrationSection = ({
         )}
       </div>
     </section>
+  );
+};
+
+const FISCAL_KEY = ["platform-billing-fiscal-settings"];
+
+const FiscalSettingsCard = () => {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: FISCAL_KEY,
+    queryFn: async () => {
+      const { data, error } = await adminSupabase.rpc(
+        "platform_billing_fiscal_settings",
+      );
+      if (error) throw error;
+      return data as FiscalSettings;
+    },
+  });
+
+  const [enabled, setEnabled] = useState(false);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [observations, setObservations] = useState("");
+  const [iss, setIss] = useState("0");
+  const [retainIss, setRetainIss] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const s = query.data;
+    if (!s) return;
+    setEnabled(s.enabled);
+    setCode(s.municipal_service_code ?? "");
+    setName(s.municipal_service_name ?? "");
+    setDescription(s.service_description);
+    setObservations(s.observations);
+    setIss(String(s.iss ?? 0).replace(".", ","));
+    setRetainIss(s.retain_iss);
+  }, [query.data]);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (code.trim() && !isServiceCode(code)) {
+      toast.error("Código do serviço no formato 1.03.");
+      return;
+    }
+    if (enabled && !code.trim()) {
+      toast.error("Informe o código do serviço para ligar a emissão.");
+      return;
+    }
+    const issValue = Number(iss.replace(",", "."));
+    if (!Number.isFinite(issValue) || issValue < 0 || issValue > 100) {
+      toast.error("Alíquota do ISS entre 0 e 100.");
+      return;
+    }
+    setSaving(true);
+    const { error } = await adminSupabase.rpc(
+      "platform_billing_set_fiscal_settings",
+      {
+        p_enabled: enabled,
+        p_municipal_service_code: code.trim(),
+        p_municipal_service_name: name,
+        p_service_description: description,
+        p_observations: observations,
+        p_iss: issValue,
+        p_retain_iss: retainIss,
+      },
+    );
+    setSaving(false);
+    if (error) {
+      toast.error(rpcErrorMessage(error, "Não foi possível salvar."));
+      return;
+    }
+    toast.success(
+      enabled
+        ? "Salvo. A nota sai sozinha quando o pagamento cair."
+        : "Salvo. Emissão automática desligada.",
+    );
+    queryClient.invalidateQueries({ queryKey: FISCAL_KEY });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-3 rounded-xl bg-white p-4 text-sm shadow-sm ring-1 ring-gray-200"
+    >
+      <div>
+        <h3 className="font-semibold text-gray-900">Nota fiscal (NFS-e)</h3>
+        <p className="text-xs text-gray-500">
+          O Asaas emite pelo Portal Nacional e manda a nota por e-mail ao
+          cliente. Custa R$ 0,49 por nota, descontado do saldo do Asaas.
+        </p>
+      </div>
+      {query.isLoading ? (
+        <p className="text-gray-500">Carregando...</p>
+      ) : query.error ? (
+        <p className="text-rose-700">
+          {rpcErrorMessage(
+            query.error as { message?: string },
+            "Não foi possível carregar a configuração.",
+          )}
+        </p>
+      ) : (
+        <>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            <span className="font-medium text-gray-900">
+              Emitir a nota sozinho quando o pagamento cair
+            </span>
+          </label>
+          <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+            <label className="block">
+              <span className={labelClassName}>Código do serviço</span>
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="1.03"
+                className={fieldClassName}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClassName}>Nome do serviço (opcional)</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={250}
+                placeholder="Como aparece na lista do Portal Nacional"
+                className={fieldClassName}
+              />
+            </label>
+          </div>
+          <p className="text-xs text-gray-500">
+            Confirme com o contador o código do Portal Nacional para licença de
+            software (SaaS).
+          </p>
+          <label className="block">
+            <span className={labelClassName}>Descrição do serviço na nota</span>
+            <textarea
+              spellCheck
+              lang="pt-BR"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              maxLength={2000}
+              required
+              className={fieldClassName}
+            />
+            <span className="text-xs text-gray-500">
+              A descrição da cobrança (empresa e período) entra logo abaixo.
+            </span>
+          </label>
+          <label className="block">
+            <span className={labelClassName}>Observações (opcional)</span>
+            <textarea
+              spellCheck
+              lang="pt-BR"
+              value={observations}
+              onChange={(e) => setObservations(e.target.value)}
+              rows={2}
+              maxLength={2000}
+              className={fieldClassName}
+            />
+          </label>
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="block w-32">
+              <span className={labelClassName}>ISS (%)</span>
+              <input
+                value={iss}
+                onChange={(e) => setIss(e.target.value)}
+                inputMode="decimal"
+                className={fieldClassName}
+              />
+            </label>
+            <label className="flex items-center gap-2 pb-2">
+              <input
+                type="checkbox"
+                checked={retainIss}
+                onChange={(e) => setRetainIss(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300"
+              />
+              <span className="text-gray-700">ISS retido pelo cliente</span>
+            </label>
+          </div>
+          <p className="text-xs text-gray-500">
+            MEI recolhe o ISS no DAS: em geral fica 0% e sem retenção. PIS,
+            COFINS, CSLL, INSS e IR vão zerados.
+          </p>
+          <div className="flex justify-end">
+            <Button type="submit" variant="secondary" size="sm" isLoading={saving}>
+              Salvar
+            </Button>
+          </div>
+        </>
+      )}
+    </form>
   );
 };
 

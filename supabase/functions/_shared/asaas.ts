@@ -65,7 +65,46 @@ export type AsaasEventAction =
       method: string;
     }
   | { kind: "status"; status: "pending" | "overdue" | "canceled" | "refunded" }
+  | {
+      kind: "invoice";
+      invoiceId: string;
+      status: InvoiceStatus;
+      statusDescription: string | null;
+      number: string | null;
+      pdfUrl: string | null;
+      xmlUrl: string | null;
+    }
   | { kind: "ignore"; reason: string };
+
+export type InvoiceStatus =
+  | "scheduled"
+  | "synchronized"
+  | "authorized"
+  | "error"
+  | "processing_cancellation"
+  | "canceled"
+  | "cancellation_denied";
+
+const INVOICE_STATUSES: InvoiceStatus[] = [
+  "scheduled",
+  "synchronized",
+  "authorized",
+  "error",
+  "processing_cancellation",
+  "canceled",
+  "cancellation_denied",
+];
+
+// Situação da nota no Asaas (SCHEDULED, AUTHORIZED...) -> a nossa
+export const invoiceStatusFromAsaas = (status: unknown): InvoiceStatus | null => {
+  const value = String(status ?? "").toLowerCase() as InvoiceStatus;
+  return INVOICE_STATUSES.includes(value) ? value : null;
+};
+
+const textOrNull = (value: unknown) => {
+  const text = String(value ?? "").trim();
+  return text ? text : null;
+};
 
 export type AsaasEvent = {
   eventId: string;
@@ -90,6 +129,37 @@ export const interpretAsaasEvent = (body: unknown): AsaasEvent | null => {
       : null;
   const chargeId = payment?.id ? String(payment.id) : null;
   const providerStatus = payment?.status ? String(payment.status) : null;
+
+  // Nota fiscal: INVOICE_CREATED, INVOICE_AUTHORIZED, INVOICE_ERROR...
+  if (event.startsWith("INVOICE_")) {
+    const invoice =
+      data.invoice && typeof data.invoice === "object"
+        ? (data.invoice as Record<string, unknown>)
+        : null;
+    const invoiceBase = {
+      eventId,
+      event,
+      chargeId: textOrNull(invoice?.payment),
+      providerStatus: textOrNull(invoice?.status),
+    };
+    const invoiceId = textOrNull(invoice?.id);
+    const status = invoiceStatusFromAsaas(invoice?.status);
+    if (!invoice || !invoiceId || !status) {
+      return { ...invoiceBase, action: { kind: "ignore", reason: "nota sem id ou situação" } };
+    }
+    return {
+      ...invoiceBase,
+      action: {
+        kind: "invoice",
+        invoiceId,
+        status,
+        statusDescription: textOrNull(invoice.statusDescription),
+        number: textOrNull(invoice.number),
+        pdfUrl: textOrNull(invoice.pdfUrl),
+        xmlUrl: textOrNull(invoice.xmlUrl),
+      },
+    };
+  }
 
   const base = { eventId, event, chargeId, providerStatus };
 
@@ -226,6 +296,49 @@ export const parseChargeInput = (
       billingType,
       periods,
       description,
+    },
+  };
+};
+
+export type InvoiceClaim = {
+  provider_charge_id: string;
+  amount: number;
+  description: string | null;
+  settings: {
+    municipal_service_code: string;
+    municipal_service_name: string | null;
+    service_description: string;
+    observations: string;
+    iss: number;
+    retain_iss: boolean;
+  };
+};
+
+// Pedido de NFS-e ligada à cobrança (POST /v3/invoices). No Portal Nacional
+// (caminho do MEI) vai o código do serviço, nunca o municipalServiceId.
+// PIS, COFINS, CSLL, INSS e IR vão zerados: no Simples/MEI não se destacam.
+export const buildInvoicePayload = (claim: InvoiceClaim, today: string) => {
+  const s = claim.settings;
+  const serviceDescription = [s.service_description.trim(), claim.description?.trim()]
+    .filter(Boolean)
+    .join("\n");
+  return {
+    payment: claim.provider_charge_id,
+    serviceDescription,
+    observations: s.observations?.trim() || "Pagamento recebido.",
+    value: Number(claim.amount),
+    deductions: 0,
+    effectiveDate: today,
+    municipalServiceCode: s.municipal_service_code,
+    municipalServiceName: s.municipal_service_name?.trim() || s.municipal_service_code,
+    taxes: {
+      retainIss: Boolean(s.retain_iss),
+      iss: Number(s.iss ?? 0),
+      pis: 0,
+      cofins: 0,
+      csll: 0,
+      inss: 0,
+      ir: 0,
     },
   };
 };
