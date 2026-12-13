@@ -18,3 +18,11 @@ const inputFormat = new Intl.NumberFormat("pt-BR", {
 // Número → texto para editar no campo ("1.299,90"); parseMoney lê de volta
 export const moneyInput = (value: number | null) =>
   value === null || value === undefined ? "" : inputFormat.format(Number(value));
+
+// Máscara de dinheiro enquanto digita: só os números contam, os dois últimos
+// são os centavos ("18900" → "189,00", "1" → "0,01"). Vazio continua vazio.
+export const maskMoneyInput = (value: string) => {
+  const digits = value.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 11);
+  if (!digits || /^0+$/.test(digits)) return digits ? "0,00" : "";
+  return inputFormat.format(Number(digits) / 100);
+};
