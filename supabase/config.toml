@@ -484,3 +484,10 @@ verify_jwt = true
 
 [functions.admin-delete-clinic]
 verify_jwt = true
+
+[functions.billing-charge]
+verify_jwt = true
+
+# Asaas não manda JWT: a function confere o header asaas-access-token
+[functions.asaas-webhook]
+verify_jwt = false
