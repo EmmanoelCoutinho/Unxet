@@ -82,9 +82,6 @@ const formatDateTime = (value: string | null) =>
       })
     : "–";
 
-const periodUnit = (annual: boolean, count: number) =>
-  annual ? (count === 1 ? "ano" : "anos") : count === 1 ? "mês" : "meses";
-
 const rpcErrorMessage = (
   error: { message?: string; code?: string },
   fallback: string,
@@ -699,7 +696,6 @@ const NewChargeModal = ({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [billingType, setBillingType] = useState<BillingType>("UNDEFINED");
-  const [periods, setPeriods] = useState(1);
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState(today);
   const [description, setDescription] = useState("");
@@ -728,7 +724,6 @@ const NewChargeModal = ({
         setDocument(d.document ? formatDocument(d.document) : "");
         setEmail(d.email ?? "");
         setPhone(d.phone ? formatCompanyPhone(d.phone) : "");
-        setPeriods(1);
         setAmount(moneyInput(d.price));
         const due = suggestedDueDate(today, d.current_period_end);
         setDueDate(due);
@@ -745,21 +740,6 @@ const NewChargeModal = ({
       active = false;
     };
   }, [clinicId, today]);
-
-  function changePeriods(value: number) {
-    const next = Math.min(Math.max(Math.trunc(value) || 1, 1), 36);
-    setPeriods(next);
-    if (!defaults) return;
-    if (defaults.price !== null) setAmount(moneyInput(defaults.price * next));
-    setDescription(
-      chargeDescription(
-        defaults.clinic_name,
-        defaults.billing_cycle,
-        next,
-        defaults.current_period_end ?? dueDate,
-      ),
-    );
-  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -792,7 +772,8 @@ const NewChargeModal = ({
           amount: value,
           due_date: dueDate,
           billing_type: billingType,
-          periods,
+          // Cada cobrança paga um ciclo do plano (1 mês ou 1 ano)
+          periods: 1,
           description,
         },
       },
@@ -895,7 +876,7 @@ const NewChargeModal = ({
               </label>
             </fieldset>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <label className="block">
                 <span className={labelClassName}>Forma de pagamento</span>
                 <select
@@ -909,19 +890,6 @@ const NewChargeModal = ({
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="block">
-                <span className={labelClassName}>
-                  Paga quantos {annual ? "anos" : "meses"}
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={36}
-                  value={periods}
-                  onChange={(e) => changePeriods(Number(e.target.value))}
-                  className={fieldClassName}
-                />
               </label>
               <label className="block">
                 <span className={labelClassName}>Valor (R$)</span>
@@ -962,7 +930,7 @@ const NewChargeModal = ({
 
             <p className="text-xs text-gray-500">
               Quando o pagamento cair, a baixa é automática: o vencimento da
-              assinatura avança {periods} {periodUnit(annual, periods)} e, se
+              assinatura avança 1 {annual ? "ano" : "mês"} e, se
               ela estiver suspensa por atraso, volta a funcionar.
             </p>
           </>
