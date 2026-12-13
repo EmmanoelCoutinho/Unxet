@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Banknote,
-  History,
   Lock,
   Pencil,
   RefreshCw,
@@ -12,9 +11,9 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button } from "../../../components/ui/Button";
-import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import {
   BILLING_CYCLE_LABELS,
   DEFAULT_GRACE_DAYS,
@@ -24,7 +23,6 @@ import {
   PLAN_NAMES,
   SUBSCRIPTION_STATUS_LABELS,
   type BillingCycle,
-  type PaymentMethod,
   type PlanCode,
   type SubscriptionPlan,
   type SubscriptionStatus,
@@ -34,7 +32,6 @@ import { moneyInput, parseMoney } from "../../../lib/money";
 import { adminSupabase } from "../lib/adminSupabaseClient";
 import {
   DUE_SOON_DAYS,
-  addPeriodsIso,
   attendantsLimit,
   EXTRA_ATTENDANTS_DEFAULT,
   EXTRA_ATTENDANTS_MAX,
@@ -54,7 +51,6 @@ import {
   type DueState,
   type PlatformSubscriptions,
   type SubscriberRow,
-  type SubscriptionPayment,
 } from "../lib/subscriptions";
 import { WhatsappAddonField } from "../components/WhatsappAddonField";
 import { ImplementationDialog } from "../components/ImplementationDialog";
@@ -66,7 +62,6 @@ const STATUSES = Object.keys(
   SUBSCRIPTION_STATUS_LABELS,
 ) as SubscriptionStatus[];
 const CYCLES = Object.keys(BILLING_CYCLE_LABELS) as BillingCycle[];
-const METHODS = Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[];
 
 const PLAN_BADGE: Record<PlanCode, string> = {
   essencial: "bg-slate-100 text-slate-700",
@@ -109,17 +104,6 @@ const fetchSubscriptions = async () => {
   const { data, error } = await adminSupabase.rpc("platform_subscriptions");
   if (error) throw error;
   return data as PlatformSubscriptions;
-};
-
-const fetchPayments = async (clinicId: string) => {
-  const { data, error } = await adminSupabase.rpc(
-    "platform_subscription_payments",
-    {
-      p_clinic_id: clinicId,
-    },
-  );
-  if (error) throw error;
-  return (data ?? []) as SubscriptionPayment[];
 };
 
 const DueLabel = ({ due, end }: { due: DueState; end: string | null }) => {
@@ -598,316 +582,6 @@ const EditSubscriptionModal = ({
   );
 };
 
-const RegisterPaymentModal = ({
-  clinic,
-  today,
-  onClose,
-  onSaved,
-}: {
-  clinic: SubscriberRow;
-  today: string;
-  onClose: () => void;
-  onSaved: () => void;
-}) => {
-  const [paidAt, setPaidAt] = useState(today);
-  const [amount, setAmount] = useState(moneyInput(clinic.price));
-  const [method, setMethod] = useState<PaymentMethod>("pix");
-  const [periods, setPeriods] = useState(1);
-  // Padrão do banco: continua do vencimento atual (ou começa no dia do pagamento)
-  const [periodStart, setPeriodStart] = useState(
-    clinic.current_period_end ?? today,
-  );
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const periodEnd = periodStart
-    ? addPeriodsIso(periodStart, clinic.billing_cycle, periods)
-    : null;
-  const unit =
-    clinic.billing_cycle === "annual" ? ["ano", "anos"] : ["mês", "meses"];
-  const stillOverdue = periodEnd !== null && periodEnd < today;
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const amountValue = parseMoney(amount);
-    if (amountValue === null || !(amountValue >= 0)) {
-      toast.error("Informe o valor pago.");
-      return;
-    }
-    if (!paidAt || !periodStart) {
-      toast.error("Informe as datas.");
-      return;
-    }
-
-    setSaving(true);
-    const { error } = await adminSupabase.rpc("platform_register_payment", {
-      p_clinic_id: clinic.id,
-      p_paid_at: paidAt,
-      p_amount: amountValue,
-      p_method: method,
-      p_periods: periods,
-      p_notes: notes,
-      p_period_start: periodStart,
-    });
-    setSaving(false);
-    if (error) {
-      toast.error(
-        rpcErrorMessage(error, "Não foi possível registrar o pagamento."),
-      );
-      return;
-    }
-    toast.success(
-      `Pagamento registrado. ${clinic.name} vence agora em ${formatIsoDate(periodEnd)}.`,
-    );
-    onSaved();
-  }
-
-  return (
-    <Modal
-      title="Registrar pagamento"
-      subtitle={`${clinic.name} · ${BILLING_CYCLE_LABELS[clinic.billing_cycle]}`}
-      onClose={onClose}
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className={labelClassName}>Data do pagamento</span>
-            <input
-              type="date"
-              value={paidAt}
-              max={today}
-              onChange={(e) => setPaidAt(e.target.value)}
-              className={fieldClassName}
-              required
-            />
-          </label>
-          <label className="block">
-            <span className={labelClassName}>Valor (R$)</span>
-            <input
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="199,90"
-              className={fieldClassName}
-              required
-            />
-          </label>
-          <label className="block">
-            <span className={labelClassName}>Forma de pagamento</span>
-            <select
-              value={method}
-              onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-              className={fieldClassName}
-            >
-              {METHODS.map((value) => (
-                <option key={value} value={value}>
-                  {PAYMENT_METHOD_LABELS[value]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className={labelClassName}>Quanto tempo pagou</span>
-            <select
-              value={periods}
-              onChange={(e) => setPeriods(Number(e.target.value))}
-              className={fieldClassName}
-            >
-              {Array.from(
-                { length: clinic.billing_cycle === "annual" ? 3 : 12 },
-                (_, index) => index + 1,
-              ).map((value) => (
-                <option key={value} value={value}>
-                  {value} {value === 1 ? unit[0] : unit[1]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <label className="block">
-          <span className={labelClassName}>Período pago a partir de</span>
-          <input
-            type="date"
-            value={periodStart}
-            onChange={(e) => setPeriodStart(e.target.value)}
-            className={fieldClassName}
-            required
-          />
-          <p className="mt-1 text-xs text-slate-500">
-            Normalmente o vencimento atual. Use a data de hoje para recomeçar a
-            contagem (ex.: empresa que ficou meses suspensa).
-          </p>
-        </label>
-
-        {periodEnd && (
-          <div
-            className={[
-              "rounded-lg border px-3 py-2 text-sm",
-              stillOverdue
-                ? "border-amber-200 bg-amber-50 text-amber-800"
-                : "border-emerald-200 bg-emerald-50 text-emerald-800",
-            ].join(" ")}
-          >
-            Cobre de {formatIsoDate(periodStart)} a {formatIsoDate(periodEnd)}.
-            Novo vencimento: <strong>{formatIsoDate(periodEnd)}</strong>.
-            {stillOverdue && " Ainda fica vencida depois deste pagamento."}
-          </div>
-        )}
-
-        {(clinic.status === "canceled" ||
-          (clinic.status === "suspended" &&
-            clinic.blocked_reason === "manual")) && (
-          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-            A empresa está{" "}
-            {clinic.status === "canceled"
-              ? "cancelada"
-              : "suspensa manualmente"}
-            : o pagamento avança o vencimento, mas a situação só muda pelo
-            Editar.
-          </p>
-        )}
-
-        <label className="block">
-          <span className={labelClassName}>Observação</span>
-          <input
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            maxLength={500}
-            placeholder="Ex.: nº do comprovante, quem pagou"
-            className={fieldClassName}
-          />
-        </label>
-
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button type="submit" variant="secondary" isLoading={saving}>
-            Registrar
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-};
-
-const PaymentHistoryModal = ({
-  clinic,
-  onClose,
-  onChanged,
-}: {
-  clinic: SubscriberRow;
-  onClose: () => void;
-  onChanged: () => void;
-}) => {
-  const queryClient = useQueryClient();
-  const confirm = useConfirm();
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const { data, error, isLoading } = useQuery({
-    queryKey: ["platform-subscription-payments", clinic.id],
-    queryFn: () => fetchPayments(clinic.id),
-  });
-
-  const total = (data ?? []).reduce(
-    (sum, payment) => sum + Number(payment.amount),
-    0,
-  );
-
-  async function handleDelete(payment: SubscriptionPayment) {
-    const ok = await confirm({
-      title: "Excluir pagamento?",
-      description:
-        payment.period_end === clinic.current_period_end
-          ? `O vencimento volta para ${formatIsoDate(payment.period_start)}.`
-          : "O vencimento atual não muda (há pagamentos depois deste).",
-      confirmLabel: "Excluir",
-      tone: "danger",
-    });
-    if (!ok) return;
-
-    setDeletingId(payment.id);
-    const { error: deleteError } = await adminSupabase.rpc(
-      "platform_delete_payment",
-      {
-        p_payment_id: payment.id,
-      },
-    );
-    setDeletingId(null);
-    if (deleteError) {
-      toast.error(
-        rpcErrorMessage(deleteError, "Não foi possível excluir o pagamento."),
-      );
-      return;
-    }
-    toast.success("Pagamento excluído.");
-    queryClient.invalidateQueries({
-      queryKey: ["platform-subscription-payments", clinic.id],
-    });
-    onChanged();
-  }
-
-  return (
-    <Modal
-      title="Histórico de pagamentos"
-      subtitle={clinic.name}
-      onClose={onClose}
-    >
-      {error ? (
-        <p className="text-sm text-rose-700">
-          Não foi possível carregar os pagamentos.
-        </p>
-      ) : isLoading || !data ? (
-        <div className="h-32 animate-pulse rounded-lg bg-slate-100" />
-      ) : data.length === 0 ? (
-        <p className="text-sm text-slate-500">Nenhum pagamento registrado.</p>
-      ) : (
-        <>
-          <p className="mb-3 text-sm text-slate-600">
-            {plural(data.length, "pagamento", "pagamentos")} · total{" "}
-            {formatMoney(total)}
-          </p>
-          <ul className="divide-y divide-slate-100">
-            {data.map((payment) => (
-              <li
-                key={payment.id}
-                className="flex items-start justify-between gap-3 py-3"
-              >
-                <div className="min-w-0 text-sm">
-                  <p className="font-medium text-slate-900">
-                    {formatMoney(payment.amount)} ·{" "}
-                    {PAYMENT_METHOD_LABELS[payment.method]}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Pago em {formatIsoDate(payment.paid_at)} · cobre{" "}
-                    {formatIsoDate(payment.period_start)} a{" "}
-                    {formatIsoDate(payment.period_end)}
-                  </p>
-                  {payment.notes && (
-                    <p className="mt-0.5 text-xs text-slate-600">
-                      {payment.notes}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(payment)}
-                  disabled={deletingId === payment.id}
-                  className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                  aria-label="Excluir pagamento"
-                  title="Excluir pagamento"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Modal>
-  );
-};
-
 // A edge function responde { error } com o motivo; o supabase-js só expõe o Response
 const functionErrorMessage = async (error: any, fallback: string) => {
   if (error?.context instanceof Response) {
@@ -1062,8 +736,6 @@ type QuickFilter =
 
 type Dialog =
   | { kind: "edit"; clinic: SubscriberRow }
-  | { kind: "payment"; clinic: SubscriberRow }
-  | { kind: "history"; clinic: SubscriberRow }
   | { kind: "implementation"; clinic: SubscriberRow }
   | { kind: "invites"; clinic: SubscriberRow }
   | { kind: "delete"; clinic: SubscriberRow };
@@ -1291,24 +963,14 @@ export const SubscribersPage: React.FC = () => {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setDialog({ kind: "payment", clinic })}
-                        className="inline-flex items-center gap-1.5"
+                      <Link
+                        to="/admin/finance?tab=payments"
+                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                        title="Pagamentos e histórico ficam no Financeiro"
                       >
                         <Banknote className="h-4 w-4" />
-                        Pagamento
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setDialog({ kind: "history", clinic })}
-                        className="inline-flex items-center gap-1.5"
-                      >
-                        <History className="h-4 w-4" />
-                        Histórico
-                      </Button>
+                        Pagamentos
+                      </Link>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -1498,17 +1160,6 @@ export const SubscribersPage: React.FC = () => {
           }}
         />
       )}
-      {dialog?.kind === "payment" && (
-        <RegisterPaymentModal
-          clinic={dialog.clinic}
-          today={today}
-          onClose={() => setDialog(null)}
-          onSaved={() => {
-            setDialog(null);
-            reload();
-          }}
-        />
-      )}
       {dialog?.kind === "implementation" && (
         <Modal
           title={dialog.clinic.name}
@@ -1543,13 +1194,6 @@ export const SubscribersPage: React.FC = () => {
             setDialog(null);
             reload();
           }}
-        />
-      )}
-      {dialog?.kind === "history" && (
-        <PaymentHistoryModal
-          clinic={dialog.clinic}
-          onClose={() => setDialog(null)}
-          onChanged={reload}
         />
       )}
     </div>

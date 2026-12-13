@@ -4,9 +4,8 @@
  * billing-charge — cobranças do Asaas pelo painel da Unxet (aba Financeiro).
  *
  * - Somente administradores da plataforma, com o código de duas etapas.
- * - action "create": grava os dados de cobrança da empresa, cria (ou
- *   atualiza) o cliente no Asaas e gera a cobrança. Se a cobrança sair no
- *   Asaas mas não gravar aqui, ela é apagada lá (não fica cobrança sem baixa).
+ * - action "create": gera a cobrança (implantação ou mensalidade mensal/anual)
+ *   pelo createChargeForClinic, o mesmo da cobrança automática.
  * - action "cancel": apaga a cobrança em aberto no Asaas e marca cancelada.
  * - action "status": diz se a chave está configurada, o ambiente (sandbox ou
  *   produção), o saldo da conta e se ela tem os dados fiscais, para a aba
@@ -25,6 +24,7 @@ import { getAuthenticatedUser, hasMfaSession } from "../_shared/security.ts";
 import { asaasErrorMessage, parseChargeInput } from "../_shared/asaas.ts";
 import {
   createAsaasClient as asaasClient,
+  createChargeForClinic,
   requestInvoiceForCharge,
   todayIsoSaoPaulo as todayIso
 } from "../_shared/asaasApi.ts";
@@ -121,115 +121,21 @@ serve(async (req) => {
       if (!parsed.ok) return json(400, { error: parsed.error });
       const input = parsed.value;
 
-      const { data: subscription, error: subErr } = await admin
-        .from("clinic_subscriptions")
-        .select("clinic_id")
-        .eq("clinic_id", input.clinicId)
-        .maybeSingle();
-      if (subErr) return json(500, { error: subErr.message });
-      if (!subscription) return json(404, { error: "Empresa sem assinatura" });
-
-      const { data: existing, error: existingErr } = await admin
-        .from("billing_customers")
-        .select("provider_customer_id, environment")
-        .eq("clinic_id", input.clinicId)
-        .maybeSingle();
-      if (existingErr) return json(500, { error: existingErr.message });
-
-      // O id do cliente só vale no ambiente em que foi criado
-      let customerId =
-        existing?.environment === asaas.environment ? existing?.provider_customer_id ?? null : null;
-
-      const { error: saveErr } = await admin.from("billing_customers").upsert({
-        clinic_id: input.clinicId,
-        environment: asaas.environment,
-        provider_customer_id: customerId,
-        name: input.name,
-        document: input.document,
-        email: input.email,
-        phone: input.phone,
-        updated_at: new Date().toISOString()
+      const result = await createChargeForClinic(admin, asaas, input, {
+        createdBy: requester.id
       });
-      if (saveErr) {
-        // document_is_valid recusou o dígito verificador
-        if (saveErr.code === "23514") return json(400, { error: "CPF ou CNPJ inválido" });
-        return json(500, { error: saveErr.message });
-      }
-
-      const customerPayload = {
-        name: input.name,
-        cpfCnpj: input.document,
-        email: input.email ?? undefined,
-        mobilePhone: input.phone ?? undefined,
-        externalReference: input.clinicId,
-        // O Asaas avisa o cliente por e-mail (fatura, lembrete de vencimento)
-        notificationDisabled: false
-      };
-      const customerRes = customerId
-        ? await asaas.call("POST", `/customers/${encodeURIComponent(customerId)}`, customerPayload)
-        : await asaas.call("POST", "/customers", customerPayload);
-      if (!customerRes.ok) {
-        log("customer_failed", { clinicId: input.clinicId, status: customerRes.status });
-        return json(502, {
-          error: asaasErrorMessage(customerRes.data, "O Asaas recusou os dados do cliente.")
-        });
-      }
-      if (!customerId) {
-        customerId = String(customerRes.data?.id ?? "");
-        const { error: idErr } = await admin
-          .from("billing_customers")
-          .update({ provider_customer_id: customerId })
-          .eq("clinic_id", input.clinicId);
-        if (idErr) return json(500, { error: idErr.message });
-      }
-
-      const paymentRes = await asaas.call("POST", "/payments", {
-        customer: customerId,
-        billingType: input.billingType,
-        value: input.amount,
-        dueDate: input.dueDate,
-        description: input.description ?? undefined,
-        externalReference: input.clinicId
-      });
-      if (!paymentRes.ok || !paymentRes.data?.id) {
-        log("payment_failed", { clinicId: input.clinicId, status: paymentRes.status });
-        return json(502, {
-          error: asaasErrorMessage(paymentRes.data, "O Asaas não gerou a cobrança.")
-        });
-      }
-      const payment = paymentRes.data;
-
-      const { data: charge, error: chargeErr } = await admin
-        .from("billing_charges")
-        .insert({
-          clinic_id: input.clinicId,
-          environment: asaas.environment,
-          provider_charge_id: String(payment.id),
-          billing_type: input.billingType,
-          amount: input.amount,
-          due_date: input.dueDate,
-          description: input.description,
-          periods: input.periods,
-          provider_status: payment.status ?? null,
-          invoice_url: payment.invoiceUrl ?? null,
-          bank_slip_url: payment.bankSlipUrl ?? null,
-          created_by: requester.id
-        })
-        .select("id, provider_charge_id, invoice_url, bank_slip_url, due_date, amount")
-        .single();
-      if (chargeErr) {
-        log("charge_save_failed", { chargeId: payment.id, error: chargeErr.message });
-        // Sem registro aqui o pagamento não teria baixa: desfaz lá
-        await asaas.call("DELETE", `/payments/${encodeURIComponent(payment.id)}`).catch(() => null);
-        return json(500, { error: "Não foi possível salvar a cobrança. Nada foi cobrado." });
+      if (!result.ok) {
+        log("charge_failed", { clinicId: input.clinicId, status: result.status, error: result.error });
+        return json(result.status, { error: result.error });
       }
 
       log("charge_created", {
         clinicId: input.clinicId,
-        chargeId: payment.id,
+        chargeId: result.charge.provider_charge_id,
+        kind: input.kind,
         environment: asaas.environment
       });
-      return json(200, { charge, environment: asaas.environment });
+      return json(200, { charge: result.charge, environment: asaas.environment });
     }
 
     if (action === "cancel") {

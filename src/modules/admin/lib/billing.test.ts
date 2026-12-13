@@ -6,6 +6,7 @@ import {
   type BillingCharge,
   type FiscalInvoice,
   chargeDescription,
+  paymentKindLabel,
   formatMonth,
   monthRange,
   paymentsCsv,
@@ -62,19 +63,30 @@ describe("suggestedDueDate", () => {
 });
 
 describe("chargeDescription", () => {
-  it("mensal com período", () => {
-    expect(chargeDescription("Casa do Ferro", "monthly", 1, "2026-12-20")).toBe(
-      "Assinatura Unxet - Casa do Ferro - 1 mês (20/12/2026 a 20/01/2027)",
+  it("mensalidade e anuidade com o período que pagam", () => {
+    expect(chargeDescription("Casa do Ferro", "subscription", "monthly", "2026-12-20")).toBe(
+      "Unxet - mensalidade - Casa do Ferro - 20/12/2026 a 20/01/2027",
+    );
+    expect(chargeDescription("X", "subscription", "annual", "2026-12-20")).toBe(
+      "Unxet - anuidade - X - 20/12/2026 a 20/12/2027",
+    );
+    expect(chargeDescription("X", "subscription", "monthly", null)).toBe(
+      "Unxet - mensalidade - X",
     );
   });
 
-  it("anual e vários períodos", () => {
-    expect(chargeDescription("X", "annual", 2, null)).toBe(
-      "Assinatura Unxet - X - 2 anos",
+  it("implantação não tem período", () => {
+    expect(chargeDescription("X", "implementation", "annual", "2026-12-20")).toBe(
+      "Unxet - implantação - X",
     );
-    expect(chargeDescription("X", "monthly", 3, null)).toBe(
-      "Assinatura Unxet - X - 3 meses",
-    );
+  });
+});
+
+describe("paymentKindLabel", () => {
+  it("separa implantação, mensalidade e anuidade", () => {
+    expect(paymentKindLabel("implementation", null)).toBe("Implantação");
+    expect(paymentKindLabel("subscription", "monthly")).toBe("Mensalidade");
+    expect(paymentKindLabel("subscription", "annual")).toBe("Anuidade");
   });
 });
 
@@ -98,6 +110,8 @@ describe("paymentsCsv", () => {
     id: "1",
     clinic_id: "c",
     clinic_name: "=Empresa; Teste",
+    kind: "subscription",
+    billing_cycle: "monthly",
     paid_at: "2026-12-13",
     amount: 199.9,
     net_amount: 198.91,
@@ -112,18 +126,30 @@ describe("paymentsCsv", () => {
     const csv = paymentsCsv([
       payment,
       { ...payment, net_amount: null, automatic: false, method: "cash" },
+      {
+        ...payment,
+        kind: "implementation",
+        billing_cycle: null,
+        period_start: null,
+        period_end: null,
+        automatic: false,
+        net_amount: null,
+      },
     ]);
     const BOM = String.fromCharCode(0xfeff);
     const lines = csv.slice(BOM.length).split("\r\n");
     expect(csv.startsWith(BOM)).toBe(true);
     expect(lines[0]).toBe(
-      "Data do pagamento;Empresa;Valor;Valor líquido;Taxa;Forma;Origem;Período pago",
+      "Data do pagamento;Empresa;Tipo;Valor;Valor líquido;Taxa;Forma;Origem;Período pago",
     );
     expect(lines[1]).toBe(
-      `13/12/2026;"'=Empresa; Teste";199,90;198,91;0,99;Pix;Asaas;20/12/2026 a 20/01/2027`,
+      `13/12/2026;"'=Empresa; Teste";Mensalidade;199,90;198,91;0,99;Pix;Asaas;20/12/2026 a 20/01/2027`,
     );
     expect(lines[2]).toBe(
-      `13/12/2026;"'=Empresa; Teste";199,90;;;Dinheiro;Manual;20/12/2026 a 20/01/2027`,
+      `13/12/2026;"'=Empresa; Teste";Mensalidade;199,90;;;Dinheiro;Manual;20/12/2026 a 20/01/2027`,
+    );
+    expect(lines[3]).toBe(
+      `13/12/2026;"'=Empresa; Teste";Implantação;199,90;;;Pix;Manual;`,
     );
   });
 });

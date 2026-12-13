@@ -12,11 +12,16 @@ import {
   RefreshCw,
   XCircle,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button } from "../../../components/ui/Button";
 import { CloseButton } from "../../../components/ui/CloseButton";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
-import { PAYMENT_METHOD_LABELS } from "../../../constants/plans";
+import {
+  PAYMENT_METHOD_LABELS,
+  type BillingCycle,
+  type PaymentMethod,
+} from "../../../constants/plans";
 import { formatIsoDateBr } from "../../../lib/billingNotice";
 import {
   documentIsValid,
@@ -28,8 +33,10 @@ import { adminSupabase } from "../lib/adminSupabaseClient";
 import {
   BILLING_TYPE_LABELS,
   BILLING_TYPES,
+  CHARGE_KIND_LABELS,
   CHARGE_STATUS_BADGE,
   CHARGE_STATUS_LABELS,
+  CYCLE_LABELS,
   ENVIRONMENT_LABELS,
   FISCAL_INVOICE_BADGE,
   FISCAL_INVOICE_LABELS,
@@ -40,30 +47,37 @@ import {
   isServiceCode,
   formatMonth,
   monthRange,
+  paymentKindLabel,
   paymentsCsv,
   suggestedDueDate,
   type BillingCharge,
+  type AutoChargePending,
   type BillingChargesResult,
   type BillingCustomerDefaults,
+  type BillingPayment,
+  type BillingSettings,
   type BillingReport,
   type BillingType,
+  type ChargeKind,
   type ChargeStatus,
   type FiscalSettings,
   type IntegrationStatus,
   type WebhookEvent,
 } from "../lib/billing";
 import {
+  addPeriodsIso,
   formatMoney,
   todayIso,
   type PlatformSubscriptions,
 } from "../lib/subscriptions";
 
-type Section = "charges" | "reports" | "integration";
+type Section = "charges" | "payments" | "reports" | "settings";
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "charges", label: "Cobranças" },
+  { id: "payments", label: "Pagamentos" },
   { id: "reports", label: "Relatórios" },
-  { id: "integration", label: "Integração" },
+  { id: "settings", label: "Configurações" },
 ];
 
 const fieldClassName =
@@ -137,7 +151,14 @@ const CHARGES_KEY = ["platform-billing-charges"];
 const INTEGRATION_KEY = ["platform-billing-integration"];
 
 export const FinancePage: React.FC = () => {
-  const [section, setSection] = useState<Section>("charges");
+  // ?tab=payments (link de Assinantes) abre direto na aba
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab");
+  const section: Section = SECTIONS.some((item) => item.id === tab)
+    ? (tab as Section)
+    : "charges";
+  const setSection = (next: Section) =>
+    setSearchParams(next === "charges" ? {} : { tab: next }, { replace: true });
   const integration = useQuery({
     queryKey: INTEGRATION_KEY,
     queryFn: fetchIntegration,
@@ -150,8 +171,8 @@ export const FinancePage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Financeiro</h1>
           <p className="text-sm text-gray-500">
-            Cobranças pelo Asaas (boleto, Pix e cartão), baixa automática e
-            relatórios.
+            Mensalidades e implantação pelo Asaas (boleto, Pix e cartão), baixa
+            e vencimento automáticos, pagamentos e relatórios.
           </p>
         </div>
         <EnvironmentBadge status={integration.data} />
@@ -178,8 +199,9 @@ export const FinancePage: React.FC = () => {
       {section === "charges" && (
         <ChargesSection integration={integration.data} />
       )}
+      {section === "payments" && <PaymentsSection />}
       {section === "reports" && <ReportsSection />}
-      {section === "integration" && (
+      {section === "settings" && (
         <IntegrationSection
           status={integration.data}
           loading={integration.isFetching}
@@ -380,9 +402,12 @@ const ChargesSection = ({
 
       {!canCreate && (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          A chave do Asaas ainda não está nas functions. Veja a aba Integração.
+          A chave do Asaas ainda não está nas functions. Veja a aba
+          Configurações.
         </p>
       )}
+
+      <AutoChargeNotice />
 
       <div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200">
         {query.isLoading ? (
@@ -471,6 +496,14 @@ const ChargeRow = ({
           >
             {CHARGE_STATUS_LABELS[charge.status]}
           </span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+            {paymentKindLabel(charge.kind, charge.billing_cycle)}
+          </span>
+          {charge.automatic && (
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700">
+              automática
+            </span>
+          )}
           {charge.environment === "sandbox" && (
             <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
               teste
@@ -514,8 +547,8 @@ const ChargeRow = ({
         {charge.status === "refunded" && (
           <p className="mt-1 flex items-center gap-1 text-xs text-rose-700">
             <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-            Estornada: o pagamento continua lançado em Assinantes. Exclua lá se
-            o período não deve valer.
+            Estornada: o pagamento continua lançado. Exclua na aba Pagamentos
+            se não deve valer.
           </p>
         )}
       </div>
@@ -663,6 +696,83 @@ const Modal = ({
   );
 };
 
+// Valor já preenchido: o que vale para a empresa no ciclo, ou a implantação
+const defaultAmount = (
+  d: BillingCustomerDefaults,
+  kind: ChargeKind,
+  cycle: BillingCycle,
+) =>
+  kind === "implementation"
+    ? d.implementation_fee
+    : cycle === "annual"
+      ? d.price_annual
+      : d.price_monthly;
+
+// Tipo (mensalidade ou implantação) e, na mensalidade, mensal ou anual
+const KindCycleFields = ({
+  kind,
+  cycle,
+  defaults,
+  onChange,
+}: {
+  kind: ChargeKind;
+  cycle: BillingCycle;
+  defaults: BillingCustomerDefaults | null;
+  onChange: (kind: ChargeKind, cycle: BillingCycle) => void;
+}) => {
+  const missing =
+    defaults && defaultAmount(defaults, kind, cycle) === null
+      ? kind === "implementation"
+        ? "Sem valor de implantação definido: preencha em Configurações ou digite abaixo."
+        : `Sem preço ${cycle === "annual" ? "anual" : "mensal"} para o plano ${defaults.plan_name ?? ""}: preencha em Configurações ou digite abaixo.`
+      : null;
+
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className={labelClassName}>Tipo</span>
+          <select
+            value={kind}
+            onChange={(e) => onChange(e.target.value as ChargeKind, cycle)}
+            className={fieldClassName}
+          >
+            {CHARGE_KINDS.map((value) => (
+              <option key={value} value={value}>
+                {CHARGE_KIND_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {kind === "subscription" && (
+          <label className="block">
+            <span className={labelClassName}>Plano</span>
+            <select
+              value={cycle}
+              onChange={(e) => onChange(kind, e.target.value as BillingCycle)}
+              className={fieldClassName}
+            >
+              {CYCLES.map((value) => (
+                <option key={value} value={value}>
+                  {CYCLE_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {missing && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          {missing}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const CHARGE_KINDS: ChargeKind[] = ["subscription", "implementation"];
+const CYCLES: BillingCycle[] = ["monthly", "annual"];
+
 const NewChargeModal = ({
   today,
   onClose,
@@ -696,10 +806,36 @@ const NewChargeModal = ({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [billingType, setBillingType] = useState<BillingType>("UNDEFINED");
+  const [kind, setKind] = useState<ChargeKind>("subscription");
+  const [cycle, setCycle] = useState<BillingCycle>("monthly");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState(today);
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Tipo ou ciclo mudou: valor, vencimento e descrição acompanham
+  function applyChoice(
+    d: BillingCustomerDefaults,
+    nextKind: ChargeKind,
+    nextCycle: BillingCycle,
+  ) {
+    setKind(nextKind);
+    setCycle(nextCycle);
+    setAmount(moneyInput(defaultAmount(d, nextKind, nextCycle)));
+    const due =
+      nextKind === "implementation"
+        ? suggestedDueDate(today, null)
+        : suggestedDueDate(today, d.current_period_end);
+    setDueDate(due);
+    setDescription(
+      chargeDescription(
+        d.clinic_name,
+        nextKind,
+        nextCycle,
+        d.current_period_end ?? due,
+      ),
+    );
+  }
 
   // Escolheu a empresa: preenche com o que já se sabe dela
   useEffect(() => {
@@ -724,21 +860,13 @@ const NewChargeModal = ({
         setDocument(d.document ? formatDocument(d.document) : "");
         setEmail(d.email ?? "");
         setPhone(d.phone ? formatCompanyPhone(d.phone) : "");
-        setAmount(moneyInput(d.price));
-        const due = suggestedDueDate(today, d.current_period_end);
-        setDueDate(due);
-        setDescription(
-          chargeDescription(
-            d.clinic_name,
-            d.billing_cycle,
-            1,
-            d.current_period_end ?? due,
-          ),
-        );
+        applyChoice(d, "subscription", d.billing_cycle ?? "monthly");
       });
     return () => {
       active = false;
     };
+    // applyChoice só usa "today", que já está aqui
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clinicId, today]);
 
   async function handleSubmit(e: FormEvent) {
@@ -772,8 +900,8 @@ const NewChargeModal = ({
           amount: value,
           due_date: dueDate,
           billing_type: billingType,
-          // Cada cobrança paga um ciclo do plano (1 mês ou 1 ano)
-          periods: 1,
+          kind,
+          billing_cycle: kind === "subscription" ? cycle : null,
           description,
         },
       },
@@ -790,12 +918,12 @@ const NewChargeModal = ({
       ...(data?.charge ?? {}),
       clinic_id: clinicId,
       clinic_name: defaults?.clinic_name ?? "",
+      kind,
+      billing_cycle: kind === "subscription" ? cycle : null,
       billing_type: billingType,
       status: "pending",
     } as BillingCharge);
   }
-
-  const annual = defaults?.billing_cycle === "annual";
 
   return (
     <Modal
@@ -876,6 +1004,15 @@ const NewChargeModal = ({
               </label>
             </fieldset>
 
+            <KindCycleFields
+              kind={kind}
+              cycle={cycle}
+              defaults={defaults}
+              onChange={(nextKind, nextCycle) =>
+                applyChoice(defaults, nextKind, nextCycle)
+              }
+            />
+
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block">
                 <span className={labelClassName}>Forma de pagamento</span>
@@ -929,9 +1066,9 @@ const NewChargeModal = ({
             </label>
 
             <p className="text-xs text-gray-500">
-              Quando o pagamento cair, a baixa é automática: o vencimento da
-              assinatura avança 1 {annual ? "ano" : "mês"} e, se
-              ela estiver suspensa por atraso, volta a funcionar.
+              {kind === "implementation"
+                ? "Quando o pagamento cair, ele entra como implantação e não mexe no vencimento."
+                : `Quando o pagamento cair, o vencimento avança 1 ${cycle === "annual" ? "ano" : "mês"} a partir do vencimento atual e a empresa continua liberada.`}
             </p>
           </>
         )}
@@ -1019,6 +1156,542 @@ const ChargeCreatedModal = ({
     </div>
   </Modal>
 );
+
+// --- Pagamentos --------------------------------------------------------------
+
+type KindFilter = "all" | ChargeKind;
+
+const PAYMENTS_KEY = "platform-billing-payments";
+
+const PaymentsSection = () => {
+  const today = todayIso();
+  const queryClient = useQueryClient();
+  const confirm = useConfirm();
+  const [preset, setPreset] = useState<Preset>("this_month");
+  const [range, setRange] = useState(() => monthRange(today));
+  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
+  const [search, setSearch] = useState("");
+  const [registering, setRegistering] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  function choosePreset(next: Preset) {
+    setPreset(next);
+    if (next !== "custom") setRange(presetRange(next, today));
+  }
+
+  const validRange = Boolean(range.from && range.to && range.from <= range.to);
+  const query = useQuery({
+    queryKey: [PAYMENTS_KEY, range.from, range.to],
+    queryFn: async () => {
+      const { data, error } = await adminSupabase.rpc(
+        "platform_billing_payments",
+        { p_from: range.from, p_to: range.to },
+      );
+      if (error) throw error;
+      return (data ?? []) as BillingPayment[];
+    },
+    enabled: validRange,
+  });
+
+  const visible = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase("pt-BR");
+    return (query.data ?? []).filter(
+      (p) =>
+        (kindFilter === "all" || p.kind === kindFilter) &&
+        (!term || p.clinic_name.toLocaleLowerCase("pt-BR").includes(term)),
+    );
+  }, [query.data, kindFilter, search]);
+  const total = visible.reduce((sum, p) => sum + Number(p.amount), 0);
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: [PAYMENTS_KEY] });
+    queryClient.invalidateQueries({ queryKey: ["platform-billing-report"] });
+    queryClient.invalidateQueries({ queryKey: ["platform-subscriptions"] });
+  };
+
+  async function handleDelete(payment: BillingPayment) {
+    const ok = await confirm({
+      title: "Excluir pagamento?",
+      description:
+        payment.kind === "subscription"
+          ? `${payment.clinic_name}, ${formatMoney(payment.amount)} pago em ${formatIsoDate(payment.paid_at)}. Se for o pagamento mais recente, o vencimento volta para ${formatIsoDate(payment.period_start)}.`
+          : `${payment.clinic_name}, implantação de ${formatMoney(payment.amount)} paga em ${formatIsoDate(payment.paid_at)}.`,
+      confirmLabel: "Excluir",
+      cancelLabel: "Voltar",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setDeletingId(payment.id);
+    const { error } = await adminSupabase.rpc("platform_delete_payment", {
+      p_payment_id: payment.id,
+    });
+    setDeletingId(null);
+    if (error) {
+      toast.error(rpcErrorMessage(error, "Não foi possível excluir."));
+      return;
+    }
+    toast.success("Pagamento excluído.");
+    refresh();
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={preset}
+          onChange={(e) => choosePreset(e.target.value as Preset)}
+          className={`${fieldClassName} w-auto`}
+          aria-label="Período"
+        >
+          {PRESETS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        {preset === "custom" && (
+          <>
+            <input
+              type="date"
+              value={range.from}
+              onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
+              className={`${fieldClassName} w-auto`}
+              aria-label="De"
+            />
+            <input
+              type="date"
+              value={range.to}
+              onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
+              className={`${fieldClassName} w-auto`}
+              aria-label="Até"
+            />
+          </>
+        )}
+        <select
+          value={kindFilter}
+          onChange={(e) => setKindFilter(e.target.value as KindFilter)}
+          className={`${fieldClassName} w-auto`}
+          aria-label="Tipo"
+        >
+          <option value="all">Todos os tipos</option>
+          <option value="subscription">Mensalidades</option>
+          <option value="implementation">Implantação</option>
+        </select>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar empresa"
+          className={`${fieldClassName} min-w-0 flex-1 sm:max-w-xs`}
+        />
+        <div className="ml-auto">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setRegistering(true)}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Plus className="h-4 w-4" />
+              Registrar pagamento
+            </span>
+          </Button>
+        </div>
+      </div>
+
+      <p className="text-xs text-gray-500">
+        Pagamentos pelo Asaas entram sozinhos. Registre aqui só o que foi pago
+        por fora (Pix direto, transferência, dinheiro ou acerto combinado).
+      </p>
+
+      <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-gray-200">
+        {query.isLoading ? (
+          <p className="px-4 py-8 text-center text-sm text-gray-500">
+            Carregando pagamentos...
+          </p>
+        ) : query.error ? (
+          <p className="px-4 py-8 text-center text-sm text-rose-700">
+            {rpcErrorMessage(
+              query.error as { message?: string },
+              "Não foi possível carregar os pagamentos.",
+            )}
+          </p>
+        ) : (
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-gray-100 text-xs uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="px-4 py-2 font-medium">Data</th>
+                <th className="px-4 py-2 font-medium">Empresa</th>
+                <th className="px-4 py-2 font-medium">Tipo</th>
+                <th className="px-4 py-2 font-medium">Período pago</th>
+                <th className="px-4 py-2 font-medium">Forma</th>
+                <th className="px-4 py-2 font-medium">Origem</th>
+                <th className="px-4 py-2 text-right font-medium">Valor</th>
+                <th className="px-2 py-2" aria-label="Ações" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {visible.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-gray-500">
+                    Nenhum pagamento no período.
+                  </td>
+                </tr>
+              ) : (
+                visible.map((p) => (
+                  <tr key={p.id}>
+                    <td className="whitespace-nowrap px-4 py-2 text-gray-700">
+                      {formatIsoDate(p.paid_at)}
+                    </td>
+                    <td className="px-4 py-2 text-gray-900">
+                      {p.clinic_name}
+                      {p.notes && (
+                        <span className="block text-xs text-gray-500">
+                          {p.notes}
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2 text-gray-700">
+                      {paymentKindLabel(p.kind, p.billing_cycle)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2 text-gray-700">
+                      {p.period_start && p.period_end
+                        ? `${formatIsoDate(p.period_start)} a ${formatIsoDate(p.period_end)}`
+                        : "–"}
+                    </td>
+                    <td className="px-4 py-2 text-gray-700">
+                      {PAYMENT_METHOD_LABELS[p.method] ?? p.method}
+                    </td>
+                    <td className="px-4 py-2 text-gray-500">
+                      {p.automatic ? "Asaas" : "Manual"}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2 text-right font-medium text-gray-900">
+                      {formatMoney(p.amount)}
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      <IconButton
+                        label="Excluir pagamento"
+                        onClick={() => handleDelete(p)}
+                        disabled={deletingId === p.id}
+                      >
+                        <XCircle className="h-4 w-4 text-rose-600" />
+                      </IconButton>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {visible.length > 0 && (
+              <tfoot className="border-t border-gray-100 text-sm">
+                <tr>
+                  <td colSpan={6} className="px-4 py-2 text-gray-500">
+                    {visible.length}{" "}
+                    {visible.length === 1 ? "pagamento" : "pagamentos"}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right font-semibold text-gray-900">
+                    {formatMoney(total)}
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        )}
+      </div>
+
+      {registering && (
+        <RegisterPaymentModal
+          today={today}
+          onClose={() => setRegistering(false)}
+          onSaved={() => {
+            setRegistering(false);
+            refresh();
+          }}
+        />
+      )}
+    </section>
+  );
+};
+
+const PAYMENT_METHODS = Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[];
+
+const RegisterPaymentModal = ({
+  today,
+  onClose,
+  onSaved,
+}: {
+  today: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) => {
+  const clinics = useQuery({
+    queryKey: ["platform-subscriptions"],
+    queryFn: async () => {
+      const { data, error } = await adminSupabase.rpc("platform_subscriptions");
+      if (error) throw error;
+      return data as PlatformSubscriptions;
+    },
+  });
+  const clinicOptions = useMemo(
+    () =>
+      [...(clinics.data?.clinics ?? [])].sort((a, b) =>
+        a.name.localeCompare(b.name, "pt-BR"),
+      ),
+    [clinics.data],
+  );
+
+  const [clinicId, setClinicId] = useState("");
+  const [defaults, setDefaults] = useState<BillingCustomerDefaults | null>(null);
+  const [loadingDefaults, setLoadingDefaults] = useState(false);
+  const [kind, setKind] = useState<ChargeKind>("subscription");
+  const [cycle, setCycle] = useState<BillingCycle>("monthly");
+  const [paidAt, setPaidAt] = useState(today);
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<PaymentMethod>("pix");
+  const [periodStart, setPeriodStart] = useState("");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!clinicId) {
+      setDefaults(null);
+      return;
+    }
+    let active = true;
+    setLoadingDefaults(true);
+    adminSupabase
+      .rpc("platform_billing_customer", { p_clinic_id: clinicId })
+      .then(({ data, error }) => {
+        if (!active) return;
+        setLoadingDefaults(false);
+        if (error) {
+          toast.error(rpcErrorMessage(error, "Não foi possível ler a empresa."));
+          return;
+        }
+        const d = data as BillingCustomerDefaults;
+        const nextCycle = d.billing_cycle ?? "monthly";
+        setDefaults(d);
+        setKind("subscription");
+        setCycle(nextCycle);
+        setAmount(moneyInput(defaultAmount(d, "subscription", nextCycle)));
+        // Conta do vencimento atual (pagou atrasado não ganha dias)
+        setPeriodStart(d.current_period_end ?? today);
+      });
+    return () => {
+      active = false;
+    };
+  }, [clinicId, today]);
+
+  function changeChoice(nextKind: ChargeKind, nextCycle: BillingCycle) {
+    setKind(nextKind);
+    setCycle(nextCycle);
+    if (defaults) setAmount(moneyInput(defaultAmount(defaults, nextKind, nextCycle)));
+  }
+
+  const periodEnd =
+    kind === "subscription" && periodStart
+      ? addPeriodsIso(periodStart, cycle, 1)
+      : null;
+  const stillOverdue = periodEnd !== null && periodEnd < today;
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!clinicId) {
+      toast.error("Escolha a empresa.");
+      return;
+    }
+    const value = parseMoney(amount);
+    if (value === null || !(value >= 0)) {
+      toast.error("Informe o valor pago.");
+      return;
+    }
+    if (!paidAt || (kind === "subscription" && !periodStart)) {
+      toast.error("Informe as datas.");
+      return;
+    }
+
+    setSaving(true);
+    const { error } = await adminSupabase.rpc("platform_register_payment", {
+      p_clinic_id: clinicId,
+      p_paid_at: paidAt,
+      p_amount: value,
+      p_method: method,
+      p_periods: 1,
+      p_notes: notes,
+      p_period_start: kind === "subscription" ? periodStart : null,
+      p_kind: kind,
+      p_billing_cycle: kind === "subscription" ? cycle : null,
+    });
+    setSaving(false);
+    if (error) {
+      toast.error(
+        rpcErrorMessage(error, "Não foi possível registrar o pagamento."),
+      );
+      return;
+    }
+    toast.success(
+      kind === "subscription"
+        ? `Pagamento registrado. ${defaults?.clinic_name ?? "A empresa"} vence agora em ${formatIsoDate(periodEnd)}.`
+        : "Implantação registrada.",
+    );
+    onSaved();
+  }
+
+  return (
+    <Modal
+      title="Registrar pagamento"
+      subtitle="Para o que foi pago por fora do Asaas."
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <label className="block">
+          <span className={labelClassName}>Empresa</span>
+          <select
+            value={clinicId}
+            onChange={(e) => setClinicId(e.target.value)}
+            className={fieldClassName}
+            required
+          >
+            <option value="">
+              {clinics.isLoading ? "Carregando..." : "Escolha a empresa"}
+            </option>
+            {clinicOptions.map((clinic) => (
+              <option key={clinic.id} value={clinic.id}>
+                {clinic.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {loadingDefaults && (
+          <p className="text-sm text-gray-500">Carregando dados da empresa...</p>
+        )}
+
+        {defaults && !loadingDefaults && (
+          <>
+            <KindCycleFields
+              kind={kind}
+              cycle={cycle}
+              defaults={defaults}
+              onChange={changeChoice}
+            />
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className={labelClassName}>Data do pagamento</span>
+                <input
+                  type="date"
+                  value={paidAt}
+                  max={today}
+                  onChange={(e) => setPaidAt(e.target.value)}
+                  className={fieldClassName}
+                  required
+                />
+              </label>
+              <label className="block">
+                <span className={labelClassName}>Valor (R$)</span>
+                <input
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0,00"
+                  className={fieldClassName}
+                  required
+                />
+              </label>
+              <label className="block">
+                <span className={labelClassName}>Forma</span>
+                <select
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+                  className={fieldClassName}
+                >
+                  {PAYMENT_METHODS.map((value) => (
+                    <option key={value} value={value}>
+                      {PAYMENT_METHOD_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {kind === "subscription" && periodEnd && (
+              <div
+                className={[
+                  "rounded-lg border px-3 py-2 text-sm",
+                  stillOverdue
+                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800",
+                ].join(" ")}
+              >
+                Paga de {formatIsoDate(periodStart)} a {formatIsoDate(periodEnd)}.
+                Novo vencimento: <strong>{formatIsoDate(periodEnd)}</strong>, e a
+                empresa continua liberada.
+                {stillOverdue && " Ainda fica vencida depois deste pagamento."}
+                {cycle === "annual" && defaults.billing_cycle !== "annual" &&
+                  " A assinatura passa a ser anual."}
+              </div>
+            )}
+
+            {kind === "subscription" && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-gray-600">
+                  Contar o período de outra data
+                </summary>
+                <label className="mt-2 block">
+                  <span className={labelClassName}>Período pago a partir de</span>
+                  <input
+                    type="date"
+                    value={periodStart}
+                    onChange={(e) => setPeriodStart(e.target.value)}
+                    className={fieldClassName}
+                  />
+                  <span className="mt-1 block text-xs text-gray-500">
+                    O normal é o vencimento atual, mesmo que tenha pago
+                    atrasado. Mude só em acerto combinado (ex.: empresa que
+                    ficou meses parada e recomeça hoje).
+                  </span>
+                </label>
+              </details>
+            )}
+
+            <label className="block">
+              <span className={labelClassName}>Observação</span>
+              <input
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                maxLength={500}
+                placeholder="Ex.: nº do comprovante, acerto combinado"
+                className={fieldClassName}
+              />
+            </label>
+
+            {kind === "subscription" && (
+              <p className="text-xs text-gray-500">
+                Se já havia cobrança do Asaas em aberto para este vencimento,
+                cancele-a na aba Cobranças para o cliente não pagar duas vezes.
+              </p>
+            )}
+          </>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            variant="secondary"
+            isLoading={saving}
+            disabled={!defaults || loadingDefaults}
+          >
+            Registrar
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
 
 // --- Relatórios --------------------------------------------------------------
 
@@ -1154,12 +1827,25 @@ const ReportsSection = () => {
         </p>
       ) : report ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-3">
             <StatCard
               label="Recebido no período"
               value={formatMoney(report.received)}
               hint={`${report.received_count} ${report.received_count === 1 ? "pagamento" : "pagamentos"}${Number(report.fees) > 0 ? ` · taxas ${formatMoney(report.fees)}` : ""}`}
             />
+            <StatCard
+              label="Mensalidades"
+              value={formatMoney(report.received_subscription)}
+              hint="Recorrente (mensal e anual)"
+            />
+            <StatCard
+              label="Implantação"
+              value={formatMoney(report.received_implementation)}
+              hint="Pago uma vez"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
             <StatCard
               label="Receita mensal recorrente"
               value={formatMoney(report.mrr)}
@@ -1201,8 +1887,16 @@ const ReportsSection = () => {
                           }}
                         />
                       </span>
-                      <span className="font-medium text-gray-900">
+                      <span
+                        className="text-right font-medium text-gray-900"
+                        title={`Mensalidades ${formatMoney(m.subscription)} · implantação ${formatMoney(m.implementation)}`}
+                      >
                         {formatMoney(m.amount)}
+                        {Number(m.implementation) > 0 && (
+                          <span className="block text-xs font-normal text-gray-500">
+                            implantação {formatMoney(m.implementation)}
+                          </span>
+                        )}
                       </span>
                     </li>
                   ))}
@@ -1233,50 +1927,10 @@ const ReportsSection = () => {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-gray-200">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-gray-100 text-xs uppercase tracking-wide text-gray-500">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Data</th>
-                  <th className="px-4 py-2 font-medium">Empresa</th>
-                  <th className="px-4 py-2 font-medium">Forma</th>
-                  <th className="px-4 py-2 font-medium">Origem</th>
-                  <th className="px-4 py-2 text-right font-medium">Valor</th>
-                  <th className="px-4 py-2 text-right font-medium">Líquido</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {report.payments.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-gray-500">
-                      Nenhum pagamento no período.
-                    </td>
-                  </tr>
-                ) : (
-                  report.payments.map((p) => (
-                    <tr key={p.id}>
-                      <td className="whitespace-nowrap px-4 py-2 text-gray-700">
-                        {formatIsoDate(p.paid_at)}
-                      </td>
-                      <td className="px-4 py-2 text-gray-900">{p.clinic_name}</td>
-                      <td className="px-4 py-2 text-gray-700">
-                        {PAYMENT_METHOD_LABELS[p.method] ?? p.method}
-                      </td>
-                      <td className="px-4 py-2 text-gray-500">
-                        {p.automatic ? "Asaas" : "Manual"}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-medium text-gray-900">
-                        {formatMoney(p.amount)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right text-gray-700">
-                        {p.net_amount === null ? "–" : formatMoney(p.net_amount)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <p className="text-xs text-gray-500">
+            A lista de cada pagamento fica na aba Pagamentos. O CSV acima
+            exporta os pagamentos do período.
+          </p>
         </>
       ) : null}
     </section>
@@ -1332,6 +1986,8 @@ const IntegrationSection = ({
 
   return (
     <section className="space-y-4">
+      <BillingSettingsCard />
+
       <div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-gray-900">Conta do Asaas</h3>
@@ -1477,6 +2133,276 @@ const IntegrationSection = ({
         )}
       </div>
     </section>
+  );
+};
+
+const BILLING_SETTINGS_KEY = ["platform-billing-settings"];
+const AUTO_PENDING_KEY = ["platform-billing-auto-pending"];
+
+type PlanPriceInput = {
+  code: string;
+  name: string;
+  monthly: string;
+  annual: string;
+};
+
+// Preços dos planos, implantação e cobrança automática
+const BillingSettingsCard = () => {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: BILLING_SETTINGS_KEY,
+    queryFn: async () => {
+      const { data, error } = await adminSupabase.rpc("platform_billing_settings");
+      if (error) throw error;
+      return data as BillingSettings;
+    },
+  });
+
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [daysBefore, setDaysBefore] = useState("7");
+  const [implementationFee, setImplementationFee] = useState("");
+  const [plans, setPlans] = useState<PlanPriceInput[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const s = query.data;
+    if (!s) return;
+    setAutoEnabled(s.auto_charge_enabled);
+    setDaysBefore(String(s.auto_charge_days_before));
+    setImplementationFee(moneyInput(s.implementation_fee));
+    setPlans(
+      s.plans.map((p) => ({
+        code: p.code,
+        name: p.name,
+        monthly: moneyInput(p.price_monthly),
+        annual: moneyInput(p.price_annual),
+      })),
+    );
+  }, [query.data]);
+
+  function setPlanPrice(code: string, field: "monthly" | "annual", value: string) {
+    setPlans((current) =>
+      current.map((p) => (p.code === code ? { ...p, [field]: value } : p)),
+    );
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const days = Number(daysBefore);
+    if (!Number.isInteger(days) || days < 1 || days > 30) {
+      toast.error("A antecedência deve ficar entre 1 e 30 dias.");
+      return;
+    }
+    const fee = implementationFee.trim() ? parseMoney(implementationFee) : null;
+    if (implementationFee.trim() && (fee === null || fee < 0)) {
+      toast.error("Valor da implantação inválido.");
+      return;
+    }
+    const parsedPlans = [];
+    for (const p of plans) {
+      const monthly = p.monthly.trim() ? parseMoney(p.monthly) : null;
+      const annual = p.annual.trim() ? parseMoney(p.annual) : null;
+      if ((p.monthly.trim() && monthly === null) || (p.annual.trim() && annual === null)) {
+        toast.error(`Preço inválido no plano ${p.name}.`);
+        return;
+      }
+      parsedPlans.push({ code: p.code, price_monthly: monthly, price_annual: annual });
+    }
+
+    setSaving(true);
+    const { error } = await adminSupabase.rpc("platform_billing_set_settings", {
+      p_auto_charge_enabled: autoEnabled,
+      p_auto_charge_days_before: days,
+      p_implementation_fee: fee,
+      p_plans: parsedPlans,
+    });
+    setSaving(false);
+    if (error) {
+      toast.error(rpcErrorMessage(error, "Não foi possível salvar."));
+      return;
+    }
+    toast.success(
+      autoEnabled
+        ? `Salvo. As mensalidades saem sozinhas ${days} ${days === 1 ? "dia" : "dias"} antes do vencimento.`
+        : "Salvo. Cobrança automática desligada.",
+    );
+    queryClient.invalidateQueries({ queryKey: BILLING_SETTINGS_KEY });
+    queryClient.invalidateQueries({ queryKey: AUTO_PENDING_KEY });
+    queryClient.invalidateQueries({ queryKey: ["platform-billing-report"] });
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-4 rounded-xl bg-white p-4 text-sm shadow-sm ring-1 ring-gray-200"
+    >
+      <div>
+        <h3 className="font-semibold text-gray-900">Preços e cobrança automática</h3>
+        <p className="text-xs text-gray-500">
+          Os valores já vêm preenchidos nas cobranças e nos pagamentos. Valor
+          combinado com uma empresa fica na assinatura dela (Assinantes &gt;
+          Editar) e vale no lugar do preço do plano.
+        </p>
+      </div>
+
+      {query.isLoading ? (
+        <p className="text-gray-500">Carregando...</p>
+      ) : query.error ? (
+        <p className="text-rose-700">
+          {rpcErrorMessage(
+            query.error as { message?: string },
+            "Não foi possível carregar as configurações.",
+          )}
+        </p>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="text-xs uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="py-1 pr-3 font-medium">Plano</th>
+                  <th className="py-1 pr-3 font-medium">Mensal (R$)</th>
+                  <th className="py-1 font-medium">Anual (R$)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plans.map((p) => (
+                  <tr key={p.code}>
+                    <td className="py-1 pr-3 font-medium text-gray-900">{p.name}</td>
+                    <td className="py-1 pr-3">
+                      <input
+                        value={p.monthly}
+                        onChange={(e) => setPlanPrice(p.code, "monthly", e.target.value)}
+                        inputMode="decimal"
+                        placeholder="0,00"
+                        aria-label={`Preço mensal do ${p.name}`}
+                        className={fieldClassName}
+                      />
+                    </td>
+                    <td className="py-1">
+                      <input
+                        value={p.annual}
+                        onChange={(e) => setPlanPrice(p.code, "annual", e.target.value)}
+                        inputMode="decimal"
+                        placeholder="0,00"
+                        aria-label={`Preço anual do ${p.name}`}
+                        className={fieldClassName}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <label className="block sm:w-48">
+            <span className={labelClassName}>Implantação (R$)</span>
+            <input
+              value={implementationFee}
+              onChange={(e) => setImplementationFee(e.target.value)}
+              inputMode="decimal"
+              placeholder="0,00"
+              className={fieldClassName}
+            />
+            <span className="text-xs text-gray-500">
+              Valor padrão; dá para mudar em cada cobrança.
+            </span>
+          </label>
+
+          <div className="space-y-2 rounded-lg border border-gray-200 p-3">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={autoEnabled}
+                onChange={(e) => setAutoEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300"
+              />
+              <span className="font-medium text-gray-900">
+                Gerar as mensalidades sozinho
+              </span>
+            </label>
+            <div className="flex flex-wrap items-center gap-2 text-gray-700">
+              <span>Gerar</span>
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={daysBefore}
+                onChange={(e) => setDaysBefore(e.target.value)}
+                aria-label="Dias antes do vencimento"
+                className={`${fieldClassName} w-20`}
+              />
+              <span>dias antes do vencimento.</span>
+            </div>
+            <p className="text-xs text-gray-500">
+              Todo dia às 9h o sistema gera a cobrança de quem vai vencer, com
+              o vencimento da assinatura e o link em que o cliente escolhe
+              boleto, Pix ou cartão. O Asaas avisa por e-mail; quando pagar, o
+              vencimento avança e a nota sai sozinha. Ficam de fora empresas em
+              teste, canceladas ou suspensas manualmente.
+            </p>
+          </div>
+
+          <div className="flex justify-end">
+            <Button type="submit" variant="secondary" size="sm" isLoading={saving}>
+              Salvar
+            </Button>
+          </div>
+        </>
+      )}
+    </form>
+  );
+};
+
+// Cobranças: quem a cobrança automática não consegue cobrar
+const AutoChargeNotice = () => {
+  const query = useQuery({
+    queryKey: AUTO_PENDING_KEY,
+    queryFn: async () => {
+      const { data, error } = await adminSupabase.rpc("platform_billing_auto_pending");
+      if (error) throw error;
+      return data as AutoChargePending;
+    },
+    staleTime: 60_000,
+  });
+  const data = query.data;
+  if (!data) return null;
+
+  if (!data.enabled) {
+    return (
+      <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+        A cobrança automática está desligada. Ligue em Configurações para as
+        mensalidades saírem sozinhas.
+      </p>
+    );
+  }
+  if (data.missing.length === 0) {
+    return (
+      <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+        Cobrança automática ligada: as mensalidades saem sozinhas{" "}
+        {data.days_before} {data.days_before === 1 ? "dia" : "dias"} antes do
+        vencimento.
+      </p>
+    );
+  }
+  return (
+    <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      <p className="font-medium">
+        {data.missing.length === 1
+          ? "1 empresa vai vencer e não pode ser cobrada sozinha:"
+          : `${data.missing.length} empresas vão vencer e não podem ser cobradas sozinhas:`}
+      </p>
+      <ul className="mt-1 list-disc pl-5">
+        {data.missing.map((item) => (
+          <li key={item.clinic_id}>
+            {item.clinic_name} (vence {formatIsoDate(item.period_start)}):{" "}
+            {item.missing === "document"
+              ? "falta CPF ou CNPJ válido em Dados da empresa"
+              : "falta o preço do plano em Configurações"}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 };
 

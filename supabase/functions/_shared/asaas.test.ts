@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  addBillingCycle,
+  subscriptionChargeDescription,
   asaasBaseUrl,
   asaasEnvironment,
   asaasErrorMessage,
@@ -123,7 +125,8 @@ const validBody = {
   amount: "199.9",
   due_date: "2026-12-20",
   billing_type: "UNDEFINED",
-  periods: 1,
+  kind: "subscription",
+  billing_cycle: "monthly",
   description: "Unxet - plano Profissional",
 };
 
@@ -246,10 +249,20 @@ describe("parseChargeInput", () => {
         amount: 199.9,
         dueDate: "2026-12-20",
         billingType: "UNDEFINED",
-        periods: 1,
+        kind: "subscription",
+        billingCycle: "monthly",
         description: "Unxet - plano Profissional",
       },
     });
+  });
+
+  it("implantação não tem ciclo", () => {
+    const result = parseChargeInput(
+      { ...validBody, kind: "implementation", billing_cycle: "annual" },
+      today,
+    );
+    expect(result.ok && result.value.kind).toBe("implementation");
+    expect(result.ok && result.value.billingCycle).toBeNull();
   });
 
   it.each([
@@ -262,8 +275,9 @@ describe("parseChargeInput", () => {
     [{ due_date: "" }, "Informe o vencimento"],
     [{ due_date: "2026-12-12" }, "O vencimento não pode ser no passado"],
     [{ billing_type: "BITCOIN" }, "Forma de pagamento inválida"],
-    [{ periods: 0 }, "Períodos inválidos"],
-    [{ periods: 1.5 }, "Períodos inválidos"],
+    [{ kind: "doacao" }, "Tipo de cobrança inválido"],
+    [{ billing_cycle: "weekly" }, "Escolha mensal ou anual"],
+    [{ billing_cycle: undefined }, "Escolha mensal ou anual"],
   ])("recusa %j", (patch, error) => {
     expect(parseChargeInput({ ...validBody, ...patch }, today)).toEqual({
       ok: false,
@@ -304,5 +318,23 @@ describe("tokensMatch", () => {
     expect(tokensMatch("abc124", "abc123")).toBe(false);
     expect(tokensMatch("abc", "abc123")).toBe(false);
     expect(tokensMatch("", "")).toBe(false);
+  });
+});
+
+describe("mensalidade automática", () => {
+  it("avança como o banco: fim do mês não pula mês", () => {
+    expect(addBillingCycle("2026-12-15", "monthly")).toBe("2027-01-15");
+    expect(addBillingCycle("2027-01-31", "monthly")).toBe("2027-02-28");
+    expect(addBillingCycle("2028-02-29", "annual")).toBe("2029-02-28");
+    expect(addBillingCycle("2026-12-15", "annual")).toBe("2027-12-15");
+  });
+
+  it("descreve o período que a cobrança paga", () => {
+    expect(subscriptionChargeDescription("Clínica X", "monthly", "2026-12-15")).toBe(
+      "Unxet - mensalidade - Clínica X - 15/12/2026 a 15/01/2027",
+    );
+    expect(subscriptionChargeDescription("Clínica X", "annual", "2026-12-15")).toBe(
+      "Unxet - anuidade - Clínica X - 15/12/2026 a 15/12/2027",
+    );
   });
 });
