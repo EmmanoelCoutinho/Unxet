@@ -9,6 +9,29 @@ import { addPeriodsIso } from "./subscriptions";
 export type ChargeStatus = "pending" | "paid" | "overdue" | "canceled" | "refunded";
 export type BillingType = "UNDEFINED" | "BOLETO" | "PIX" | "CREDIT_CARD";
 export type AsaasEnvironment = "sandbox" | "production";
+// Implantação paga uma vez; mensalidade (mensal ou anual) avança o vencimento
+export type ChargeKind = "subscription" | "implementation";
+
+export const CHARGE_KIND_LABELS: Record<ChargeKind, string> = {
+  subscription: "Mensalidade",
+  implementation: "Implantação",
+};
+
+export const CYCLE_LABELS: Record<BillingCycle, string> = {
+  monthly: "Mensal",
+  annual: "Anual",
+};
+
+// "Implantação", "Mensalidade" ou "Anuidade"
+export const paymentKindLabel = (
+  kind: ChargeKind,
+  cycle: BillingCycle | null,
+) =>
+  kind === "implementation"
+    ? "Implantação"
+    : cycle === "annual"
+      ? "Anuidade"
+      : "Mensalidade";
 
 export type BillingCharge = {
   id: string;
@@ -16,6 +39,9 @@ export type BillingCharge = {
   clinic_name: string;
   environment: AsaasEnvironment;
   provider_charge_id: string;
+  kind: ChargeKind;
+  billing_cycle: BillingCycle | null;
+  automatic: boolean;
   billing_type: BillingType;
   amount: number;
   net_amount: number | null;
@@ -112,7 +138,12 @@ export type BillingCustomerDefaults = {
   document: string | null;
   email: string | null;
   phone: string | null;
+  plan_name: string | null;
   price: number | null;
+  // Preço que vale para a empresa em cada ciclo (combinado ou do plano)
+  price_monthly: number | null;
+  price_annual: number | null;
+  implementation_fee: number | null;
   billing_cycle: BillingCycle | null;
   current_period_end: string | null;
 };
@@ -121,14 +152,49 @@ export type ReportPayment = {
   id: string;
   clinic_id: string;
   clinic_name: string;
+  kind: ChargeKind;
   paid_at: string;
   amount: number;
   net_amount: number | null;
   method: PaymentMethod;
-  periods: number;
-  period_start: string;
-  period_end: string;
+  billing_cycle: BillingCycle | null;
+  periods: number | null;
+  // Implantação não cobre período
+  period_start: string | null;
+  period_end: string | null;
   automatic: boolean;
+};
+
+// Aba Pagamentos
+export type BillingPayment = ReportPayment & {
+  notes: string | null;
+  created_at: string;
+};
+
+export type BillingPlanPrice = {
+  code: string;
+  name: string;
+  price_monthly: number | null;
+  price_annual: number | null;
+};
+
+export type BillingSettings = {
+  auto_charge_enabled: boolean;
+  auto_charge_days_before: number;
+  implementation_fee: number | null;
+  updated_at: string;
+  plans: BillingPlanPrice[];
+};
+
+export type AutoChargePending = {
+  enabled: boolean;
+  days_before: number;
+  missing: {
+    clinic_id: string;
+    clinic_name: string;
+    period_start: string;
+    missing: "document" | "price";
+  }[];
 };
 
 export type BillingReport = {
@@ -137,6 +203,8 @@ export type BillingReport = {
   today: string;
   received: number;
   received_count: number;
+  received_subscription: number;
+  received_implementation: number;
   fees: number;
   open_amount: number;
   open_count: number;
@@ -144,7 +212,13 @@ export type BillingReport = {
   overdue_count: number;
   mrr: number;
   paying_clinics: number;
-  by_month: { month: string; amount: number; count: number }[];
+  by_month: {
+    month: string;
+    amount: number;
+    count: number;
+    subscription: number;
+    implementation: number;
+  }[];
   by_method: { method: PaymentMethod; amount: number; count: number }[];
   payments: ReportPayment[];
 };
@@ -218,22 +292,19 @@ export const suggestedDueDate = (
     ? currentPeriodEnd
     : addDaysIso(today, 3);
 
-// Texto que aparece na fatura do cliente
+// Texto que aparece na fatura do cliente (o mesmo da cobrança automática)
 export const chargeDescription = (
   clinicName: string,
-  cycle: BillingCycle | null,
-  periods: number,
+  kind: ChargeKind,
+  cycle: BillingCycle,
   periodStart: string | null,
 ) => {
-  const unit =
-    cycle === "annual"
-      ? periods === 1 ? "1 ano" : `${periods} anos`
-      : periods === 1 ? "1 mês" : `${periods} meses`;
-  const range =
-    periodStart && cycle
-      ? ` (${formatIsoDateBr(periodStart)} a ${formatIsoDateBr(addPeriodsIso(periodStart, cycle, periods))})`
-      : "";
-  return `Assinatura Unxet - ${clinicName} - ${unit}${range}`;
+  if (kind === "implementation") return `Unxet - implantação - ${clinicName}`;
+  const label = cycle === "annual" ? "anuidade" : "mensalidade";
+  const range = periodStart
+    ? ` - ${formatIsoDateBr(periodStart)} a ${formatIsoDateBr(addPeriodsIso(periodStart, cycle, 1))}`
+    : "";
+  return `Unxet - ${label} - ${clinicName}${range}`;
 };
 
 // Primeiro e último dia do mês, andando "offset" meses a partir de hoje
@@ -268,6 +339,7 @@ export const paymentsCsv = (payments: ReportPayment[]) => {
   const header = [
     "Data do pagamento",
     "Empresa",
+    "Tipo",
     "Valor",
     "Valor líquido",
     "Taxa",
@@ -278,12 +350,15 @@ export const paymentsCsv = (payments: ReportPayment[]) => {
   const rows = payments.map((p) => [
     formatIsoDateBr(p.paid_at),
     p.clinic_name,
+    paymentKindLabel(p.kind, p.billing_cycle),
     decimal(p.amount),
     decimal(p.net_amount),
     p.net_amount === null ? "" : decimal(Number(p.amount) - Number(p.net_amount)),
     PAYMENT_METHOD_LABELS[p.method] ?? p.method,
     p.automatic ? "Asaas" : "Manual",
-    `${formatIsoDateBr(p.period_start)} a ${formatIsoDateBr(p.period_end)}`,
+    p.period_start && p.period_end
+      ? `${formatIsoDateBr(p.period_start)} a ${formatIsoDateBr(p.period_end)}`
+      : "",
   ]);
   const BOM = String.fromCharCode(0xfeff);
   return (

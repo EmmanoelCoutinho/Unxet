@@ -491,3 +491,6 @@ verify_jwt = true
 # Asaas não manda JWT: a function confere o header asaas-access-token
 [functions.asaas-webhook]
 verify_jwt = false
+
+[functions.billing-auto-charge]
+verify_jwt = false

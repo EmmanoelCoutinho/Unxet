@@ -214,9 +214,14 @@ export type ChargeInput = {
   amount: number;
   dueDate: string;
   billingType: BillingType;
-  periods: number;
+  // Implantação paga uma vez; mensalidade avança o vencimento 1 mês ou 1 ano
+  kind: ChargeKind;
+  billingCycle: BillingCycle | null;
   description: string | null;
 };
+
+export type ChargeKind = "subscription" | "implementation";
+export type BillingCycle = "monthly" | "annual";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -275,9 +280,17 @@ export const parseChargeInput = (
     return { ok: false, error: "Forma de pagamento inválida" };
   }
 
-  const periods = Number(data.periods ?? 1);
-  if (!Number.isInteger(periods) || periods < 1 || periods > 36) {
-    return { ok: false, error: "Períodos inválidos" };
+  const kind = String(data.kind ?? "subscription") as ChargeKind;
+  if (kind !== "subscription" && kind !== "implementation") {
+    return { ok: false, error: "Tipo de cobrança inválido" };
+  }
+
+  let billingCycle: BillingCycle | null = null;
+  if (kind === "subscription") {
+    billingCycle = String(data.billing_cycle ?? "") as BillingCycle;
+    if (billingCycle !== "monthly" && billingCycle !== "annual") {
+      return { ok: false, error: "Escolha mensal ou anual" };
+    }
   }
 
   const description =
@@ -294,7 +307,8 @@ export const parseChargeInput = (
       amount,
       dueDate,
       billingType,
-      periods,
+      kind,
+      billingCycle,
       description,
     },
   };
@@ -367,3 +381,26 @@ export const tokensMatch = (received: string, expected: string) => {
   }
   return diff === 0;
 };
+
+// Mesma conta do Postgres (date + interval '1 month'): 31/01 vira 28/02
+export const addBillingCycle = (iso: string, cycle: BillingCycle): string => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const months = cycle === "annual" ? 12 : 1;
+  const total = m - 1 + months;
+  const year = y + Math.floor(total / 12);
+  const month = total % 12;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(d, lastDay);
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+};
+
+const brDate = (iso: string) => iso.split("-").reverse().join("/");
+
+// Descrição da mensalidade na fatura: empresa e o período que ela paga
+export const subscriptionChargeDescription = (
+  clinicName: string,
+  cycle: BillingCycle,
+  periodStart: string,
+): string =>
+  `Unxet - ${cycle === "annual" ? "anuidade" : "mensalidade"} - ${clinicName} - ` +
+  `${brDate(periodStart)} a ${brDate(addBillingCycle(periodStart, cycle))}`;
