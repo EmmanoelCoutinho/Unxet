@@ -10,12 +10,14 @@ import { OnboardingPage } from "./pages/OnboardingPage";
 import { MaintenancePage } from "./pages/MaintenancePage";
 import { SubscribersPage } from "./pages/SubscribersPage";
 import { AiAddonPage } from "./pages/AiAddonPage";
+import { FinancePage } from "./pages/FinancePage";
 
 // Novas abas do painel entram aqui e nas rotas abaixo
 const ADMIN_TABS = [
   { to: "/admin/overview", label: "Visão geral" },
   { to: "/admin/subscribers", label: "Assinantes" },
   { to: "/admin/onboarding", label: "Onboarding" },
+  { to: "/admin/finance", label: "Financeiro" },
   ...(AI_ASSISTANT_ENABLED ? [{ to: "/admin/ai", label: "IA" }] : []),
   { to: "/admin/maintenance", label: "Manutenção" },
 ];
@@ -91,6 +93,7 @@ const AdminRoutes: React.FC = () => {
         <Route path="overview" element={<MetricsPage />} />
         <Route path="subscribers" element={<SubscribersPage />} />
         <Route path="onboarding" element={<OnboardingPage />} />
+        <Route path="finance" element={<FinancePage />} />
         {AI_ASSISTANT_ENABLED ? (
           <Route path="ai" element={<AiAddonPage />} />
         ) : null}
