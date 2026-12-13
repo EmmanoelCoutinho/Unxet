@@ -72,8 +72,9 @@ describe("paymentsCsv", () => {
       payment,
       { ...payment, net_amount: null, automatic: false, method: "cash" },
     ]);
-    const lines = csv.replace(/^﻿/, "").split("\r\n");
-    expect(csv.startsWith("﻿")).toBe(true);
+    const BOM = String.fromCharCode(0xfeff);
+    const lines = csv.slice(BOM.length).split("\r\n");
+    expect(csv.startsWith(BOM)).toBe(true);
     expect(lines[0]).toBe(
       "Data do pagamento;Empresa;Valor;Valor líquido;Taxa;Forma;Origem;Período pago",
     );
