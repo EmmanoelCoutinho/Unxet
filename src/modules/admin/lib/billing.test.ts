@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  canCancelInvoice,
+  canRequestInvoice,
+  isServiceCode,
+  type BillingCharge,
+  type FiscalInvoice,
   chargeDescription,
   formatMonth,
   monthRange,
@@ -7,6 +12,42 @@ import {
   suggestedDueDate,
   type ReportPayment,
 } from "./billing";
+
+describe("nota fiscal", () => {
+  const charge = (
+    status: BillingCharge["status"],
+    invoice: FiscalInvoice["status"] | null,
+  ) =>
+    ({
+      status,
+      fiscal_invoice: invoice
+        ? ({ id: "i", status: invoice } as FiscalInvoice)
+        : null,
+    }) as BillingCharge;
+
+  it("pede nota só para cobrança paga sem nota, com erro ou cancelada", () => {
+    expect(canRequestInvoice(charge("paid", null))).toBe(true);
+    expect(canRequestInvoice(charge("paid", "error"))).toBe(true);
+    expect(canRequestInvoice(charge("paid", "canceled"))).toBe(true);
+    expect(canRequestInvoice(charge("paid", "authorized"))).toBe(false);
+    expect(canRequestInvoice(charge("paid", "requesting"))).toBe(false);
+    expect(canRequestInvoice(charge("pending", null))).toBe(false);
+  });
+
+  it("cancela nota agendada ou emitida", () => {
+    expect(canCancelInvoice(charge("paid", "authorized"))).toBe(true);
+    expect(canCancelInvoice(charge("paid", "scheduled"))).toBe(true);
+    expect(canCancelInvoice(charge("paid", "error"))).toBe(false);
+    expect(canCancelInvoice(charge("paid", null))).toBe(false);
+  });
+
+  it("código do serviço no formato do Portal Nacional", () => {
+    expect(isServiceCode("1.03")).toBe(true);
+    expect(isServiceCode(" 17.01 ")).toBe(true);
+    expect(isServiceCode("103")).toBe(false);
+    expect(isServiceCode("1.3")).toBe(false);
+  });
+});
 
 describe("suggestedDueDate", () => {
   it("usa o vencimento da assinatura se ainda não passou", () => {

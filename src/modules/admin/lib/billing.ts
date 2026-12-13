@@ -30,7 +30,78 @@ export type BillingCharge = {
   payment_method: PaymentMethod | null;
   created_at: string;
   canceled_at: string | null;
+  fiscal_invoice: FiscalInvoice | null;
 };
+
+export type FiscalInvoiceStatus =
+  | "requesting"
+  | "scheduled"
+  | "synchronized"
+  | "authorized"
+  | "error"
+  | "processing_cancellation"
+  | "canceled"
+  | "cancellation_denied";
+
+export type FiscalInvoice = {
+  id: string;
+  status: FiscalInvoiceStatus;
+  status_description: string | null;
+  number: string | null;
+  pdf_url: string | null;
+  xml_url: string | null;
+  updated_at: string;
+};
+
+export type FiscalSettings = {
+  enabled: boolean;
+  municipal_service_code: string | null;
+  municipal_service_name: string | null;
+  service_description: string;
+  observations: string;
+  iss: number;
+  retain_iss: boolean;
+  updated_at: string;
+};
+
+export const FISCAL_INVOICE_LABELS: Record<FiscalInvoiceStatus, string> = {
+  requesting: "Nota sendo pedida",
+  scheduled: "Nota agendada",
+  synchronized: "Nota na prefeitura",
+  authorized: "Nota emitida",
+  error: "Erro na nota",
+  processing_cancellation: "Cancelando nota",
+  canceled: "Nota cancelada",
+  cancellation_denied: "Cancelamento negado",
+};
+
+export const FISCAL_INVOICE_BADGE: Record<FiscalInvoiceStatus, string> = {
+  requesting: "bg-slate-100 text-slate-600",
+  scheduled: "bg-slate-100 text-slate-600",
+  synchronized: "bg-sky-50 text-sky-700",
+  authorized: "bg-emerald-50 text-emerald-700",
+  error: "bg-rose-100 text-rose-800",
+  processing_cancellation: "bg-amber-50 text-amber-800",
+  canceled: "bg-slate-100 text-slate-500",
+  cancellation_denied: "bg-amber-50 text-amber-800",
+};
+
+// Cobrança paga pode pedir nota se ainda não tem, ou se a anterior deu erro
+// ou foi cancelada
+export const canRequestInvoice = (charge: BillingCharge) =>
+  charge.status === "paid" &&
+  (!charge.fiscal_invoice ||
+    ["error", "canceled"].includes(charge.fiscal_invoice.status));
+
+export const canCancelInvoice = (charge: BillingCharge) =>
+  Boolean(charge.fiscal_invoice) &&
+  ["scheduled", "synchronized", "authorized", "cancellation_denied"].includes(
+    charge.fiscal_invoice!.status,
+  );
+
+// Código do serviço no Portal Nacional: "1.03", "1.05"...
+export const isServiceCode = (value: string) =>
+  /^[0-9]{1,2}\.[0-9]{2}$/.test(value.trim());
 
 export type BillingChargesResult = { today: string; charges: BillingCharge[] };
 
@@ -85,6 +156,8 @@ export type IntegrationStatus = {
   connected?: boolean;
   balance?: number | null;
   error?: string | null;
+  // Conta do Asaas com os dados fiscais preenchidos (precisa para emitir nota)
+  fiscal_info_configured?: boolean;
 };
 
 export type WebhookEvent = {

@@ -9,13 +9,16 @@
  * - Todo aviso fica em billing_webhook_events. O id do evento é único: aviso
  *   repetido que já foi tratado só responde 200.
  * - Pagamento confirmado: billing_mark_paid lança o pagamento (o vencimento
- *   da assinatura anda) uma vez só por cobrança.
+ *   da assinatura anda) uma vez só por cobrança. Com a emissão automática
+ *   ligada, pede em seguida a NFS-e da cobrança (precisa de ASAAS_API_KEY).
+ * - Avisos INVOICE_*: atualizam a situação da nota (número, PDF, XML, erro).
  * - Erro de banco responde 500 para o Asaas tentar de novo; o resto responde
  *   200 (aviso que não muda nada não pode travar a fila do Asaas).
  */
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { interpretAsaasEvent, tokensMatch } from "../_shared/asaas.ts";
+import { createAsaasClient, requestInvoiceForCharge } from "../_shared/asaasApi.ts";
 
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), {
@@ -97,6 +100,27 @@ serve(async (req) => {
     return json(200, { ok: true });
   }
 
+  if (action.kind === "invoice") {
+    const invoiceRpc = await admin.rpc("billing_invoice_event", {
+      p_provider_invoice_id: action.invoiceId,
+      p_status: action.status,
+      p_status_description: action.statusDescription,
+      p_number: action.number,
+      p_pdf_url: action.pdfUrl,
+      p_xml_url: action.xmlUrl
+    });
+    if (invoiceRpc.error) {
+      log("invoice_event_failed", { eventId: parsed.eventId, error: invoiceRpc.error.message });
+      await admin
+        .from("billing_webhook_events")
+        .update({ result: `error: ${invoiceRpc.error.message}` })
+        .eq("id", stored.id);
+      return json(500, { error: "Falha ao processar" });
+    }
+    await finish(String(invoiceRpc.data ?? "ok"));
+    return json(200, { ok: true });
+  }
+
   const rpc =
     action.kind === "paid"
       ? await admin.rpc("billing_mark_paid", {
@@ -123,7 +147,27 @@ serve(async (req) => {
     return json(500, { error: "Falha ao processar" });
   }
 
-  await finish(String(rpc.data ?? "ok"));
-  log("processed", { eventId: parsed.eventId, event: parsed.event, result: rpc.data });
+  let result = String(rpc.data ?? "ok");
+
+  // Pagamento novo: pede a NFS-e (se a emissão automática estiver ligada).
+  // Falha aqui não volta 500: o pagamento já foi lançado, e o erro fica na
+  // nota para o painel pedir de novo.
+  if (result === "paid") {
+    const apiKey = (Deno.env.get("ASAAS_API_KEY") ?? "").trim();
+    const { data: charge } = await admin
+      .from("billing_charges")
+      .select("id")
+      .eq("provider", "asaas")
+      .eq("provider_charge_id", parsed.chargeId)
+      .maybeSingle();
+    if (apiKey && charge?.id) {
+      const invoice = await requestInvoiceForCharge(admin, createAsaasClient(apiKey), charge.id);
+      result = `paid; nota: ${invoice.message}`;
+      log("invoice_after_payment", { chargeId: charge.id, ok: invoice.ok, message: invoice.message });
+    }
+  }
+
+  await finish(result);
+  log("processed", { eventId: parsed.eventId, event: parsed.event, result });
   return json(200, { ok: true });
 });
