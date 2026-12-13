@@ -6,7 +6,7 @@ import { Input } from "../../../components/ui/Input";
 import { Button } from "../../../components/ui/Button";
 import { getAuthCallbackUrl } from "../../../lib/appUrl";
 import { translateAuthError } from "../../../lib/authErrors";
-import { parseMoney } from "../../../lib/money";
+import { maskMoneyInput, parseMoney } from "../../../lib/money";
 import { adminSupabase } from "../lib/adminSupabaseClient";
 import {
   PLAN_CODES,
@@ -371,9 +371,9 @@ export const OnboardingPage: React.FC = () => {
                     : "Valor da mensalidade (R$)"
                 }
                 inputMode="decimal"
-                placeholder="Ex.: 199,90"
+                placeholder="Vazio = preço do plano"
                 value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                onChange={(e) => setPrice(maskMoneyInput(e.target.value))}
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">

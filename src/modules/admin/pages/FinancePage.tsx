@@ -28,7 +28,7 @@ import {
   formatCompanyPhone,
   formatDocument,
 } from "../../../lib/companyProfile";
-import { moneyInput, parseMoney } from "../../../lib/money";
+import { maskMoneyInput, moneyInput, parseMoney } from "../../../lib/money";
 import { adminSupabase } from "../lib/adminSupabaseClient";
 import {
   BILLING_TYPE_LABELS,
@@ -1032,7 +1032,7 @@ const NewChargeModal = ({
                 <span className={labelClassName}>Valor (R$)</span>
                 <input
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(maskMoneyInput(e.target.value))}
                   inputMode="decimal"
                   placeholder="0,00"
                   required
@@ -1593,7 +1593,7 @@ const RegisterPaymentModal = ({
                 <input
                   inputMode="decimal"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(maskMoneyInput(e.target.value))}
                   placeholder="0,00"
                   className={fieldClassName}
                   required
@@ -2272,7 +2272,7 @@ const BillingSettingsCard = () => {
                     <td className="py-1 pr-3">
                       <input
                         value={p.monthly}
-                        onChange={(e) => setPlanPrice(p.code, "monthly", e.target.value)}
+                        onChange={(e) => setPlanPrice(p.code, "monthly", maskMoneyInput(e.target.value))}
                         inputMode="decimal"
                         placeholder="0,00"
                         aria-label={`Preço mensal do ${p.name}`}
@@ -2282,7 +2282,7 @@ const BillingSettingsCard = () => {
                     <td className="py-1">
                       <input
                         value={p.annual}
-                        onChange={(e) => setPlanPrice(p.code, "annual", e.target.value)}
+                        onChange={(e) => setPlanPrice(p.code, "annual", maskMoneyInput(e.target.value))}
                         inputMode="decimal"
                         placeholder="0,00"
                         aria-label={`Preço anual do ${p.name}`}
@@ -2299,7 +2299,7 @@ const BillingSettingsCard = () => {
             <span className={labelClassName}>Implantação (R$)</span>
             <input
               value={implementationFee}
-              onChange={(e) => setImplementationFee(e.target.value)}
+              onChange={(e) => setImplementationFee(maskMoneyInput(e.target.value))}
               inputMode="decimal"
               placeholder="0,00"
               className={fieldClassName}

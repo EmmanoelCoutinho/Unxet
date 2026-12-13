@@ -28,7 +28,7 @@ import {
   type SubscriptionStatus,
 } from "../../../constants/plans";
 import { formatIsoDateBr } from "../../../lib/billingNotice";
-import { moneyInput, parseMoney } from "../../../lib/money";
+import { maskMoneyInput, moneyInput, parseMoney } from "../../../lib/money";
 import { adminSupabase } from "../lib/adminSupabaseClient";
 import {
   DUE_SOON_DAYS,
@@ -496,10 +496,14 @@ const EditSubscriptionModal = ({
             <input
               inputMode="decimal"
               value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              placeholder="199,90"
+              onChange={(e) => setPrice(maskMoneyInput(e.target.value))}
+              placeholder="Preço do plano"
               className={fieldClassName}
             />
+            <span className="mt-1 block text-xs text-slate-500">
+              Só com desconto ou valor combinado. Vazio = preço do plano no
+              Financeiro.
+            </span>
           </label>
           <label className="block">
             <span className={labelClassName}>Carência (dias)</span>
