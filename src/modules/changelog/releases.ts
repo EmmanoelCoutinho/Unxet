@@ -78,6 +78,10 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     kind: "fixed",
     text: "Catálogo: foto em pé como capa não deixa mais o card do item mais alto que os outros.",
   },
+  {
+    kind: "fixed",
+    text: "Iniciar conversa: com um só WhatsApp conectado, o sistema não pergunta mais por qual número falar. Ele só mostra por onde a conversa vai sair.",
+  },
 ];
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
