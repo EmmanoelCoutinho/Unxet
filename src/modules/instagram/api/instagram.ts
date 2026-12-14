@@ -26,6 +26,27 @@ export type InstagramMedia = {
   fromUnxet: boolean;
 };
 
+/** Story com a última leitura dos números (a Meta só informa nas 24 h dele). */
+export type InstagramStory = {
+  story_id: string;
+  media_type: string | null;
+  permalink: string | null;
+  imageUrl: string | null;
+  posted_at: string;
+  last_read_at: string | null;
+  reach: number | null;
+  views: number | null;
+  replies: number | null;
+  shares: number | null;
+  total_interactions: number | null;
+  follows: number | null;
+  profile_visits: number | null;
+  taps_forward: number | null;
+  taps_back: number | null;
+  exits: number | null;
+  swipes_forward: number | null;
+};
+
 export type InstagramReply = { id: string; text: string; username: string | null; timestamp: string | null };
 export type InstagramComment = InstagramReply & { replies: InstagramReply[] };
 
@@ -52,6 +73,14 @@ export const fetchInstagramMedia = (clinicId: string) =>
     "instagram-content",
     { action: "media", clinicId },
     "Não foi possível carregar os posts.",
+  );
+
+/** Lê os stories no ar agora e devolve os dos últimos 30 dias. */
+export const fetchInstagramStories = (clinicId: string) =>
+  invoke<{ stories: InstagramStory[]; warning: string | null }>(
+    "instagram-content",
+    { action: "stories", clinicId },
+    "Não foi possível carregar os stories.",
   );
 
 export const fetchInstagramComments = async (clinicId: string, mediaId: string) =>

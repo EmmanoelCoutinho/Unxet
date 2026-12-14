@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { METRIC_HELP, viewsPerPerson } from "./metrics";
+import { METRIC_HELP, isStoryLive, viewsPerPerson } from "./metrics";
 
 describe("viewsPerPerson", () => {
   it("divide visualizações pelo alcance com uma casa", () => {
@@ -19,5 +19,14 @@ describe("METRIC_HELP", () => {
   it("explica alcance e visualizações", () => {
     expect(METRIC_HELP.reach.help).toMatch(/Contas diferentes/);
     expect(METRIC_HELP.views.help).toMatch(/repetições/);
+  });
+});
+
+describe("isStoryLive", () => {
+  const now = Date.parse("2026-12-14T12:00:00Z");
+  it("no ar até 24 h depois", () => {
+    expect(isStoryLive("2026-12-14T00:00:00+0000", now)).toBe(true);
+    expect(isStoryLive("2026-12-13T12:00:00Z", now)).toBe(false);
+    expect(isStoryLive("data ruim", now)).toBe(false);
   });
 });

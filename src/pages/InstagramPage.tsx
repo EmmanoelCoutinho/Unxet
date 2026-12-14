@@ -27,6 +27,7 @@ import {
 } from "../modules/instagram/api/instagram";
 import { canSendPrivateReply, replyDraft, withMention } from "../modules/instagram/lib/commentReplies";
 import { METRIC_HELP, viewsPerPerson, type MetricKey } from "../modules/instagram/lib/metrics";
+import { InstagramStories } from "../modules/instagram/components/InstagramStories";
 
 const number = (value: number | null | undefined) =>
   typeof value === "number" ? value.toLocaleString("pt-BR") : "—";
@@ -219,6 +220,9 @@ const InstagramPage: React.FC = () => {
   const openPostRef = useRef<string | null>(null);
   // A Meta deixa uma mensagem no Direct por comentário
   const [sentDirect, setSentDirect] = useState<Set<string>>(() => new Set());
+  const [tab, setTab] = useState<"posts" | "stories">("posts");
+  // Atualizar na aba Stories pede a lista de novo
+  const [storiesKey, setStoriesKey] = useState(0);
 
   const load = useCallback(async () => {
     if (!clinicId) return;
@@ -425,7 +429,7 @@ const InstagramPage: React.FC = () => {
             <div>
               <h1 className="text-2xl font-semibold text-gray-900">Instagram</h1>
               <p className="mt-1 text-sm text-gray-500">
-                {username ? `@${username} · ` : ""}Posts, resultados e comentários. Responda no post ou no Direct.
+                {username ? `@${username} · ` : ""}Posts, stories, resultados e comentários. Responda no post ou no Direct.
               </p>
             </div>
           </div>
@@ -433,17 +437,46 @@ const InstagramPage: React.FC = () => {
             <Button
               type="button"
               variant="ghost"
-              onClick={() => void load()}
-              disabled={loading}
+              onClick={() => (tab === "stories" ? setStoriesKey((key) => key + 1) : void load())}
+              disabled={tab === "posts" && loading}
               className="inline-flex items-center gap-2 border border-slate-200"
             >
-              <RefreshCwIcon className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCwIcon className={`h-4 w-4 ${tab === "posts" && loading ? "animate-spin" : ""}`} />
               Atualizar
             </Button>
           )}
         </div>
+        {!notConnected && (
+          <div className="mt-5 flex gap-1" role="tablist" aria-label="Conteúdo do Instagram">
+            {(
+              [
+                ["posts", "Posts"],
+                ["stories", "Stories"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                onClick={() => setTab(value)}
+                className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+                  tab === value ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">{body()}</div>
+      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+        {tab === "stories" && !notConnected && clinicId ? (
+          <InstagramStories key={clinicId} clinicId={clinicId} refreshKey={storiesKey} />
+        ) : (
+          body()
+        )}
+      </div>
     </div>
   );
 };

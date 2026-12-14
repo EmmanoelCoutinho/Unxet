@@ -71,6 +71,10 @@ no app (administrador, desenvolvedor ou testador).
    Instagram > "Ver insights" para comparar.
    Observação: a Meta pode levar até 48 h para preencher as métricas de um
    post novo; grave a parte 4 com um post que já tenha alguns dias.
+3. Aba Stories: publique um story pelo app do Instagram antes de gravar, clique
+   em Atualizar e mostre alcance, visualizações, respostas, visitas ao perfil e
+   o que as pessoas fizeram depois de ver (avançaram, voltaram, saíram).
+   Story precisa estar no ar: a Meta só informa os números nas 24 h dele.
 
 ## Textos para o formulário (em inglês)
 
@@ -100,15 +104,18 @@ no app (administrador, desenvolvedor ou testador).
 
 > Unxet shows the business how each product post performed (reach, views,
 > likes, comments, saves and shares) next to the post on the Instagram screen,
-> so the business can see which products and captions get more interest. We
-> only read insights of media owned by the connected Instagram professional
+> so the business can see which products and captions get more interest. For
+> stories, Unxet reads the metrics (reach, views, replies, profile visits and
+> navigation) while the story is live and keeps the last reading, so the
+> business can compare stories after they expire. We only read insights of media owned by the connected Instagram professional
 > account and do not share this data with third parties.
 
 ## Depois da aprovação
 
 1. Trocar `INSTAGRAM_POSTS_ENABLED` por `true` em `src/lib/instagramFlag.ts`.
 2. Pôr o item do Post do Instagram em `NEXT_RELEASE`.
-3. Lançar: migrations `20261230000000` e `20261231000000`, functions
-   `instagram-caption`, `instagram-publish` e `instagram-content`, e o front.
+3. Lançar: migrations `20261230000000`, `20261231000000` e `20261231500000`,
+   functions `instagram-caption`, `instagram-publish`, `instagram-content` e
+   `instagram-stories-sync`, e o front. Trocar também `instagramApiEnabled`.
 4. Próximo passo: receber comentários pelo webhook (`comments`) para a
    resposta automática, em vez de buscar na hora.
