@@ -101,6 +101,8 @@ interface MessageInputProps {
   // Canal aceita legenda em imagem e documento (WhatsApp). Nos outros, o
   // texto vai como mensagem separada depois dos arquivos
   captionsSupported?: boolean;
+  // Canal só de texto (chat da OLX): sem anexos, áudio, figurinhas e afins
+  textOnly?: boolean;
   disabled?: boolean;
   disabledReason?: string;
   draft?: string;
@@ -148,6 +150,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   allowLocation = false,
   allowStickers = false,
   captionsSupported = true,
+  textOnly = false,
   disabled = false,
   disabledReason,
   draft,
@@ -966,6 +969,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       return;
     }
 
+    if (textOnly) return;
     startRecording();
   };
 
@@ -1010,6 +1014,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   // Imagens e documentos ficam na fila até o atendente clicar em enviar
   const addFiles = async (files: File[]) => {
     if (disabled || files.length === 0) return;
+    if (textOnly) {
+      toast.info("O chat da OLX só aceita mensagens de texto.");
+      return;
+    }
 
     const room = MAX_ATTACHMENTS - pendingRef.current.length;
     if (room <= 0) {
@@ -1275,7 +1283,9 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   const placeholderText = disabled
     ? disabledReason || "Você não tem permissão para responder esta conversa."
-    : "Digite uma mensagem...";
+    : textOnly
+      ? "Responder no chat da OLX (só texto)..."
+      : "Digite uma mensagem...";
 
   return (
     <div
@@ -1349,6 +1359,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         className={`relative flex items-end gap-1 ${sm("sm:items-stretch sm:gap-2")}`}
       >
         <div className={`flex shrink-0 gap-0.5 ${sm("sm:gap-2")}`}>
+          {!textOnly && (
           <button
             type="button"
             onClick={handleAttachmentClick}
@@ -1529,6 +1540,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
               </div>
             )}
           </button>
+          )}
 
           <button
             type="button"
@@ -1598,7 +1610,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           type="button"
           variant="primary"
           aria-label={
-            message.trim() || isRecording || hasAttachments
+            message.trim() || isRecording || hasAttachments || textOnly
               ? "Enviar"
               : "Gravar áudio"
           }
@@ -1610,7 +1622,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         >
           {disabled ? (
             <LockIcon className="w-4 h-4" />
-          ) : message.trim() || isRecording || hasAttachments ? (
+          ) : message.trim() || isRecording || hasAttachments || textOnly ? (
             <SendIcon className="w-4 h-4" />
           ) : (
             <MicIcon className="w-4 h-4" />

@@ -26,6 +26,8 @@ export const Badge: React.FC<BadgeProps> = ({
         return 'bg-pink-100 text-pink-700';
       case 'messenger':
         return 'bg-blue-100 text-blue-700';
+      case 'olx':
+        return 'bg-purple-100 text-purple-700';
       default:
         return 'bg-gray-100 text-gray-700';
     }

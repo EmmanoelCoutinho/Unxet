@@ -129,6 +129,12 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     const rawValue = (conversation.contactNumber ?? "").trim();
     if (!rawValue) return "";
 
+    // Cliente da OLX sem telefone: a chave é "olx:<e-mail>" ou "olx:chat:<id>"
+    if (rawValue.startsWith("olx:")) {
+      const key = rawValue.slice(4);
+      return key.startsWith("chat:") ? "Cliente da OLX" : key;
+    }
+
     const identifier = rawValue.includes("@")
       ? rawValue.split("@")[0].trim()
       : rawValue;

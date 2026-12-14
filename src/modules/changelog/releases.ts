@@ -79,6 +79,10 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     text: "Imóveis na OLX: imobiliárias conectam a conta da OLX em Configurações > Integrações e anunciam, atualizam e retiram cada imóvel do Catálogo pelo botão OLX, vendo se o anúncio está no ar.",
   },
   {
+    kind: "new",
+    text: "Chat da OLX na caixa de entrada: as mensagens de quem se interessa por um anúncio chegam no canal OLX, com o imóvel no topo da conversa, e a resposta sai pelo Unxet (só texto). Quem já conectou a OLX precisa conectar de novo em Configurações > Integrações.",
+  },
+  {
     kind: "fixed",
     text: "Catálogo: foto em pé como capa não deixa mais o card do item mais alto que os outros.",
   },

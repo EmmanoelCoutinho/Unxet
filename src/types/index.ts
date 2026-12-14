@@ -1,4 +1,4 @@
-export type Channel = "whatsapp" | "instagram" | "messenger";
+export type Channel = "whatsapp" | "instagram" | "messenger" | "olx";
 
 export type Tag = {
   id: string;

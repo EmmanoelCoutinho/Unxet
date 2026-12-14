@@ -11,6 +11,7 @@ import {
 import { Conversation } from "../../types";
 import { CustomTooltip } from "../ui/CustomTooltip";
 import { SecureImage } from "../ui/SecureImage";
+import { OlxChannelIcon } from "../../modules/olx/components/OlxChannelIcon";
 interface ConversationItemProps {
   conversation: Conversation;
   // Responsável pela conversa (exibido só para admin)
@@ -21,7 +22,7 @@ interface ConversationItemProps {
   connectionLabel?: string;
   onClick: () => void;
 }
-type Channel = "whatsapp" | "instagram" | "messenger";
+type Channel = "whatsapp" | "instagram" | "messenger" | "olx";
 
 export const ConversationItem: React.FC<ConversationItemProps> = ({
   conversation,
@@ -54,10 +55,16 @@ export const ConversationItem: React.FC<ConversationItemProps> = ({
       icon: <FacebookIcon className="w-4 h-4 text-blue-600" />,
       textColor: "text-blue-600",
     },
+    olx: {
+      name: "OLX",
+      icon: <OlxChannelIcon className="w-4 h-4 text-purple-600" />,
+      textColor: "text-purple-600",
+    },
   };
 
+  // Canal que esta versão não conhece: mostra como WhatsApp em vez de quebrar
   const getChannelInfo = (channel: Channel) => {
-    return CHANNEL_CONFIG[channel];
+    return CHANNEL_CONFIG[channel] ?? CHANNEL_CONFIG.whatsapp;
   };
   const channelInfo = getChannelInfo(conversation.channel);
   const visibleTag = conversation.tags?.[0];

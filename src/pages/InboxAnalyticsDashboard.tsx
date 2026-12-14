@@ -47,7 +47,7 @@ import type { LiveTeamRow, OperationalNow, PeriodKpis } from "../modules/reports
  * Relatórios; os números de hoje vêm da mesma função do banco que ela usa.
  */
 
-const CHANNEL_OPTIONS = ["whatsapp", "instagram", "messenger"];
+const CHANNEL_OPTIONS = ["whatsapp", "instagram", "messenger", "olx"];
 const REFRESH_MS = 60_000;
 const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 

@@ -1031,7 +1031,7 @@ export const MetaIntegrationsPage: React.FC = () => {
 
             {/* OLX: anúncios dos imóveis do Catálogo (só imobiliárias com Catálogo) */}
             {hasFeature("catalog") && normalizeSegment(clinic?.segment) === "real_estate" ? (
-              <OlxIntegrationCard clinicId={clinicId} />
+              <OlxIntegrationCard clinicId={clinicId} departments={departments} />
             ) : null}
           </>
         )}

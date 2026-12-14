@@ -26,6 +26,7 @@ export const CHANNEL_LABEL: Record<string, string> = {
   whatsapp: "WhatsApp",
   instagram: "Instagram",
   messenger: "Messenger",
+  olx: "OLX",
   unknown: "Outro",
 };
 

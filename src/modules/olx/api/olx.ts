@@ -7,7 +7,16 @@ export type OlxConnection = {
   user_name: string | null;
   user_email: string | null;
   connected_at: string;
+  // Chat da OLX na caixa de entrada
+  scopes: string | null;
+  chat_enabled_at: string | null;
+  chat_error: string | null;
+  chat_department_id: string | null;
 };
+
+/** O login foi feito pedindo o acesso às mensagens do chat? */
+export const olxHasChatScope = (connection: Pick<OlxConnection, "scopes"> | null) =>
+  Boolean(connection?.scopes?.split(/\s+/).includes("chat"));
 
 export type OlxListingStatus = "sending" | "published" | "refused" | "removing" | "removed" | "error";
 
@@ -64,7 +73,7 @@ const invoke = async <T>(name: string, body: Record<string, unknown>, fallback: 
 export const fetchOlxConnection = async (clinicId: string): Promise<OlxConnection | null> => {
   const { data, error } = await supabase
     .from("olx_connections")
-    .select("user_name, user_email, connected_at")
+    .select("user_name, user_email, connected_at, scopes, chat_enabled_at, chat_error, chat_department_id")
     .eq("clinic_id", clinicId)
     .maybeSingle();
   if (error) throw error;
@@ -87,6 +96,46 @@ export const finishOlxConnect = (code: string, state: string) =>
 
 export const disconnectOlx = (clinicId: string) =>
   invoke<{ ok: boolean }>("olx-connect", { action: "disconnect", clinicId }, "Não foi possível desconectar a OLX.");
+
+/** Tenta de novo ligar o chat da OLX (sem novo login). */
+export const retryOlxChat = (clinicId: string) =>
+  invoke<{ chatEnabled: boolean; chatError: string | null }>(
+    "olx-connect",
+    { action: "chat_retry", clinicId },
+    "Não foi possível ligar o chat da OLX.",
+  );
+
+/** Setor em que caem as conversas da OLX (null = setor padrão da empresa). */
+export const saveOlxChatDepartment = (clinicId: string, departmentId: string | null) =>
+  invoke<{ ok: boolean }>(
+    "olx-connect",
+    { action: "chat_settings", clinicId, departmentId },
+    "Não foi possível salvar o setor das conversas da OLX.",
+  );
+
+export type OlxConversationAd = {
+  list_id: string | null;
+  ad_url: string | null;
+  product: { id: string; name: string } | null;
+};
+
+/** Anúncio (e imóvel do Catálogo) de onde veio a conversa da OLX. */
+export const fetchOlxConversationAd = async (conversationId: string): Promise<OlxConversationAd | null> => {
+  const { data, error } = await supabase
+    .from("olx_conversations")
+    .select("list_id, ad_url, product:products ( id, name )")
+    .eq("conversation_id", conversationId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const row = data as unknown as {
+    list_id: string | null;
+    ad_url: string | null;
+    product: { id: string; name: string } | { id: string; name: string }[] | null;
+  };
+  const product = Array.isArray(row.product) ? (row.product[0] ?? null) : row.product;
+  return { list_id: row.list_id, ad_url: row.ad_url, product };
+};
 
 /** Anúncios da empresa, por imóvel. */
 export const fetchOlxListings = async (clinicId: string): Promise<Map<string, OlxListing>> => {
