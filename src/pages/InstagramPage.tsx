@@ -5,6 +5,7 @@ import {
   ExternalLinkIcon,
   EyeIcon,
   HeartIcon,
+  InfoIcon,
   InstagramIcon,
   MessageCircleIcon,
   RefreshCwIcon,
@@ -25,6 +26,7 @@ import {
   type InstagramMedia,
 } from "../modules/instagram/api/instagram";
 import { canSendPrivateReply, replyDraft, withMention } from "../modules/instagram/lib/commentReplies";
+import { METRIC_HELP, viewsPerPerson, type MetricKey } from "../modules/instagram/lib/metrics";
 
 const number = (value: number | null | undefined) =>
   typeof value === "number" ? value.toLocaleString("pt-BR") : "—";
@@ -34,16 +36,50 @@ const when = (iso: string | null) =>
     ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
     : "";
 
-const Metric: React.FC<{ icon: React.ElementType; label: string; value: number | null | undefined }> = ({
-  icon: Icon,
-  label,
-  value,
-}) => (
-  <div className="flex items-center gap-1.5 text-xs text-slate-600" title={label}>
-    <Icon className="h-3.5 w-3.5 text-slate-400" aria-hidden />
-    <span className="font-semibold text-slate-800">{number(value)}</span>
-    <span className="sr-only">{label}</span>
-  </div>
+const METRIC_ICONS: Record<MetricKey, React.ElementType> = {
+  reach: UsersIcon,
+  views: EyeIcon,
+  likes: HeartIcon,
+  comments: MessageCircleIcon,
+  saved: BookmarkIcon,
+  shares: Share2Icon,
+};
+
+const Metric: React.FC<{ metric: MetricKey; value: number | null | undefined }> = ({ metric, value }) => {
+  const Icon = METRIC_ICONS[metric];
+  const { label, help } = METRIC_HELP[metric];
+  return (
+    <div className="flex items-center gap-1.5 text-xs text-slate-600" title={`${label}: ${help}`}>
+      <Icon className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+      <span className="font-semibold text-slate-800">{number(value)}</span>
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+};
+
+/** Legenda dos números dos posts, fechada por padrão. */
+const MetricsLegend: React.FC = () => (
+  <details className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
+    <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-slate-700">
+      <InfoIcon className="h-4 w-4 text-slate-400" aria-hidden />
+      O que significa cada número
+    </summary>
+    <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+      {(Object.keys(METRIC_HELP) as MetricKey[]).map((metric) => {
+        const Icon = METRIC_ICONS[metric];
+        return (
+          <div key={metric} className="flex gap-2">
+            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+            <div>
+              <dt className="font-semibold text-slate-800">{METRIC_HELP[metric].label}</dt>
+              <dd className="text-xs leading-snug text-slate-600">{METRIC_HELP[metric].help}</dd>
+            </div>
+          </div>
+        );
+      })}
+    </dl>
+    <p className="mt-3 text-xs text-slate-500">A Meta pode levar até 48 horas para fechar os números de um post novo.</p>
+  </details>
 );
 
 /** Um comentário com a caixa de resposta: no post (marca a pessoa) ou no Direct. */
@@ -176,6 +212,7 @@ const InstagramPage: React.FC = () => {
   const [notConnected, setNotConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<InstagramMedia | null>(null);
+  const selectedAverage = viewsPerPerson(selected?.metrics?.views, selected?.metrics?.reach);
   const [comments, setComments] = useState<InstagramComment[] | null>(null);
   const [commentsError, setCommentsError] = useState<string | null>(null);
   // Só a resposta do post aberto agora entra no painel (clicou em outro no meio)
@@ -269,7 +306,9 @@ const InstagramPage: React.FC = () => {
     }
 
     return (
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="space-y-4">
+        <MetricsLegend />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <ul className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {media.map((post) => (
             <li key={post.id}>
@@ -299,12 +338,12 @@ const InstagramPage: React.FC = () => {
                     <span className="shrink-0 text-[11px] text-slate-400">{when(post.timestamp)}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-y-1">
-                    <Metric icon={UsersIcon} label="Alcance" value={post.metrics?.reach} />
-                    <Metric icon={EyeIcon} label="Visualizações" value={post.metrics?.views} />
-                    <Metric icon={HeartIcon} label="Curtidas" value={post.likes} />
-                    <Metric icon={MessageCircleIcon} label="Comentários" value={post.comments} />
-                    <Metric icon={BookmarkIcon} label="Salvamentos" value={post.metrics?.saved} />
-                    <Metric icon={Share2Icon} label="Compartilhamentos" value={post.metrics?.shares} />
+                    <Metric metric="reach" value={post.metrics?.reach} />
+                    <Metric metric="views" value={post.metrics?.views} />
+                    <Metric metric="likes" value={post.likes} />
+                    <Metric metric="comments" value={post.comments} />
+                    <Metric metric="saved" value={post.metrics?.saved} />
+                    <Metric metric="shares" value={post.metrics?.shares} />
                   </div>
                 </div>
               </button>
@@ -327,6 +366,12 @@ const InstagramPage: React.FC = () => {
                     <p className="mt-1 text-[11px] leading-snug text-slate-400">
                       A legenda não tem o "Cód." de um item do Catálogo, então o Unxet não sabe de qual item o post
                       fala. Posts publicados pelo Catálogo já saem com ele.
+                    </p>
+                  )}
+                  {selectedAverage !== null && (
+                    <p className="mt-1 text-[11px] leading-snug text-slate-500">
+                      Cada pessoa viu este post, em média, {selectedAverage.toLocaleString("pt-BR")}{" "}
+                      {selectedAverage === 1 ? "vez" : "vezes"}.
                     </p>
                   )}
                 </div>
@@ -366,6 +411,7 @@ const InstagramPage: React.FC = () => {
             </div>
           )}
         </aside>
+        </div>
       </div>
     );
   };
