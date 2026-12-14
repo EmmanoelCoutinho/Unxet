@@ -26,6 +26,16 @@ no app (administrador, desenvolvedor ou testador).
    - Login do Facebook para Empresas > Configurações: na configuração usada pelo
      Unxet (`VITE_META_FB_CONFIG_ID`), marque as três permissões novas e salve.
      Sem isso o login não pede as permissões, mesmo com o código pronto.
+   - Login do Facebook para Empresas > Configurações > "URIs de redirecionamento
+     do OAuth válidos": tenha também
+     `https://develop.unxet.com.br/inbox/settings/integrations/meta/callback`
+     (sem tirar o da produção). Sem ele a Meta devolve o login do develop para
+     a produção, que não conhece a empresa.
+   - Cloudflare, projeto `unxet-app-develop`: `VITE_META_REDIRECT_URI` com o
+     mesmo endereço do develop (Production e Preview) e publicar de novo.
+   - Supabase develop: segredo `META_REDIRECT_URI` com o mesmo endereço (feito
+     em 13/12). Os webhooks da Meta continuam indo para a produção; os
+     comentários são buscados na hora, então o vídeo não depende deles.
 2. **Conta de teste:** um Instagram profissional (Empresa ou Criador) ligado a
    uma página do Facebook, as duas de alguém com papel no app.
 3. **No develop** (develop.unxet.com.br), na empresa "teste cezar develop":
