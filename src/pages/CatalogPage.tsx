@@ -16,6 +16,7 @@ import { attributeSummary, normalizeSegment, segmentInfo } from "../../supabase/
 import { INSTAGRAM_POSTS_ENABLED } from "../lib/instagramFlag";
 import { fetchOlxListings, OLX_STATUS_LABEL, type OlxListing } from "../modules/olx/api/olx";
 import { OlxAdModal } from "../modules/olx/components/OlxAdModal";
+import { OlxLogo } from "../modules/olx/components/OlxLogo";
 
 // Selo da OLX no card: só o que interessa ver sem abrir
 const OLX_BADGE: Partial<Record<OlxListing["status"], string>> = {
@@ -105,9 +106,9 @@ const ProductCard: React.FC<{
               onClick={olx.onOpen}
               aria-label={`Anúncio na OLX de ${product.name}`}
               title={olx.listing ? OLX_STATUS_LABEL[olx.listing.status] : "Anunciar na OLX"}
-              className="flex h-9 items-center justify-center rounded-lg px-2 text-[11px] font-bold tracking-wide text-slate-500 hover:bg-violet-50 hover:text-violet-700"
+              className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-violet-50"
             >
-              OLX
+              <OlxLogo className="h-3.5 w-auto" title="OLX" />
             </button>
           )}
           <button
