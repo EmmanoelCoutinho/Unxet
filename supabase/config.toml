@@ -494,3 +494,7 @@ verify_jwt = false
 
 [functions.billing-auto-charge]
 verify_jwt = false
+
+# pg_cron de hora em hora: a function confere o x-internal-secret
+[functions.instagram-stories-sync]
+verify_jwt = false

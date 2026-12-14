@@ -33,11 +33,16 @@ import {
   pickInsights,
   productCodeFromCaption,
 } from "../_shared/instagramGraph.ts";
+import { storiesReadRecently, syncClinicStories } from "../_shared/instagramStories.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 const MEDIA_LIMIT = 12;
+// Aba Stories: últimos 30 dias, até 60 stories, imagem por link de 1 h
+const STORIES_DAYS = 30;
+const STORIES_LIMIT = 60;
+const STORY_IMAGE_TTL_SEC = 60 * 60;
 const MESSAGE_MAX = 1000;
 
 const corsHeaders = {
@@ -97,6 +102,41 @@ serve(async (req) => {
     }
     if (!connection) return json(409, { error: "Conecte o Instagram da empresa em Integrações." });
     const { igUserId, token } = connection;
+
+    if (action === "stories") {
+      // Lê os stories no ar agora (a Meta só guarda os números por 24 h);
+      // falha aqui não impede de mostrar o que já foi guardado
+      let syncWarning: string | null = null;
+      try {
+        if (!(await storiesReadRecently(admin, clinicId))) await syncClinicStories(admin, clinicId, connection);
+      } catch (err) {
+        const meta = (err as { meta?: unknown })?.meta;
+        console.warn("[INSTAGRAM_STORIES]", meta ? JSON.stringify(meta) : (err as Error)?.message);
+        syncWarning = metaErrorMessage({ error: meta }, "Não foi possível ler os stories no ar agora.");
+      }
+      const since = new Date(Date.now() - STORIES_DAYS * 24 * 60 * 60 * 1000).toISOString();
+      const { data: rows, error: rowsErr } = await admin
+        .from("instagram_story_insights")
+        .select(
+          "story_id, media_type, permalink, image_path, posted_at, reach, views, replies, shares, total_interactions, follows, profile_visits, taps_forward, taps_back, exits, swipes_forward, last_read_at",
+        )
+        .eq("clinic_id", clinicId)
+        .gte("posted_at", since)
+        .order("posted_at", { ascending: false })
+        .limit(STORIES_LIMIT);
+      if (rowsErr) throw rowsErr;
+      const paths = (rows ?? []).map((row) => row.image_path).filter((path): path is string => Boolean(path));
+      const signed = new Map<string, string>();
+      if (paths.length) {
+        const { data: urls } = await admin.storage.from("whatsapp-media").createSignedUrls(paths, STORY_IMAGE_TTL_SEC);
+        for (const item of urls ?? []) if (item.path && item.signedUrl) signed.set(item.path, item.signedUrl);
+      }
+      const stories = (rows ?? []).map(({ image_path, ...row }) => ({
+        ...row,
+        imageUrl: image_path ? signed.get(image_path) ?? null : null,
+      }));
+      return json(200, { stories, warning: syncWarning });
+    }
 
     if (action === "media") {
       const list = await graphGet(
