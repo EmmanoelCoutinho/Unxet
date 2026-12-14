@@ -63,6 +63,9 @@ const MetaIntegrationsPage = lazy(() =>
     default: m.MetaIntegrationsPage,
   })),
 );
+const OlxCallbackPage = lazy(() =>
+  import("./pages/OlxCallbackPage").then((m) => ({ default: m.OlxCallbackPage })),
+);
 const MetaCallbackPage = lazy(() =>
   import("./pages/IntegrationCallbackPage").then((m) => ({
     default: m.MetaCallbackPage,
@@ -337,6 +340,11 @@ function RoutedApp() {
             <Route
               path="settings/integrations/meta/callback"
               element={<AdminOnly><MetaCallbackPage /></AdminOnly>}
+            />
+            {/* Volta do login da OLX (endereço cadastrado na OLX) */}
+            <Route
+              path="settings/integrations/olx/callback"
+              element={<AdminOnly><OlxCallbackPage /></AdminOnly>}
             />
             <Route
               path="settings/company"

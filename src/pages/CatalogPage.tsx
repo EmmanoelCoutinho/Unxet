@@ -12,8 +12,19 @@ import { InstagramPostModal } from "../modules/catalog/components/InstagramPostM
 import { useCatalogActions, useProducts } from "../modules/catalog/hooks/useCatalog";
 import type { Product, ProductStatusFilter } from "../modules/catalog/types";
 import { priceLabel } from "../modules/catalog/utils/catalog";
-import { attributeSummary, segmentInfo } from "../../supabase/functions/_shared/catalogSegments.ts";
+import { attributeSummary, normalizeSegment, segmentInfo } from "../../supabase/functions/_shared/catalogSegments.ts";
 import { INSTAGRAM_POSTS_ENABLED } from "../lib/instagramFlag";
+import { fetchOlxListings, OLX_STATUS_LABEL, type OlxListing } from "../modules/olx/api/olx";
+import { OlxAdModal } from "../modules/olx/components/OlxAdModal";
+
+// Selo da OLX no card: só o que interessa ver sem abrir
+const OLX_BADGE: Partial<Record<OlxListing["status"], string>> = {
+  sending: "bg-amber-500",
+  published: "bg-emerald-600",
+  refused: "bg-red-600",
+  error: "bg-red-600",
+  removing: "bg-slate-600",
+};
 
 const noPhoto = (
   <div className="flex h-full w-full items-center justify-center text-slate-300">
@@ -28,7 +39,9 @@ const ProductCard: React.FC<{
   onEdit: () => void;
   onDelete: () => void;
   onInstagram: () => void;
-}> = ({ product, segment, canManage, onEdit, onDelete, onInstagram }) => (
+  /** undefined = empresa sem OLX (outro segmento ou sem Catálogo) */
+  olx?: { listing: OlxListing | null; onOpen: () => void };
+}> = ({ product, segment, canManage, onEdit, onDelete, onInstagram, olx }) => (
   <article className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
     <div className="relative aspect-square bg-slate-100">
       {product.photos[0] ? (
@@ -50,6 +63,14 @@ const ProductCard: React.FC<{
       {product.photos.length > 1 && (
         <span className="absolute bottom-2 right-2 rounded-full bg-slate-900/70 px-2 py-0.5 text-[11px] font-medium text-white">
           {product.photos.length} fotos
+        </span>
+      )}
+      {olx?.listing && OLX_BADGE[olx.listing.status] && (
+        <span
+          className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white ${OLX_BADGE[olx.listing.status]}`}
+          title={OLX_STATUS_LABEL[olx.listing.status]}
+        >
+          OLX
         </span>
       )}
     </div>
@@ -78,6 +99,17 @@ const ProductCard: React.FC<{
               <InstagramIcon className="h-4 w-4" />
             </button>
           )}
+          {olx && (
+            <button
+              type="button"
+              onClick={olx.onOpen}
+              aria-label={`Anúncio na OLX de ${product.name}`}
+              title={olx.listing ? OLX_STATUS_LABEL[olx.listing.status] : "Anunciar na OLX"}
+              className="flex h-9 items-center justify-center rounded-lg px-2 text-[11px] font-bold tracking-wide text-slate-500 hover:bg-violet-50 hover:text-violet-700"
+            >
+              OLX
+            </button>
+          )}
           <button
             type="button"
             onClick={onEdit}
@@ -103,7 +135,7 @@ const ProductCard: React.FC<{
 );
 
 const CatalogPage: React.FC = () => {
-  const { clinicId, can, clinic } = useClinic();
+  const { clinicId, can, clinic, hasFeature } = useClinic();
   const segment = clinic?.segment;
   const info = segmentInfo(segment);
   const noun = info.plural.toLowerCase();
@@ -115,6 +147,29 @@ const CatalogPage: React.FC = () => {
   const [status, setStatus] = useState<ProductStatusFilter>("all");
   const [editing, setEditing] = useState<{ product: Product | null } | null>(null);
   const [posting, setPosting] = useState<Product | null>(null);
+  const [olxProduct, setOlxProduct] = useState<Product | null>(null);
+  const [olxListings, setOlxListings] = useState<Map<string, OlxListing>>(new Map());
+  const olxEnabled = canManage && hasFeature("catalog") && normalizeSegment(segment) === "real_estate";
+
+  useEffect(() => {
+    if (!olxEnabled || !clinicId) return;
+    let alive = true;
+    // Sem a situação da OLX o catálogo funciona igual: falha fica em silêncio
+    fetchOlxListings(clinicId)
+      .then((map) => alive && setOlxListings(map))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [olxEnabled, clinicId]);
+
+  const updateOlxListing = (productId: string, listing: OlxListing | null) =>
+    setOlxListings((prev) => {
+      const next = new Map(prev);
+      if (listing) next.set(productId, listing);
+      else next.delete(productId);
+      return next;
+    });
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(search.trim()), 300);
@@ -203,6 +258,11 @@ const CatalogPage: React.FC = () => {
               onEdit={() => setEditing({ product })}
               onDelete={() => void handleDelete(product)}
               onInstagram={() => setPosting(product)}
+              olx={
+                olxEnabled
+                  ? { listing: olxListings.get(product.id) ?? null, onOpen: () => setOlxProduct(product) }
+                  : undefined
+              }
             />
           ))}
         </div>
@@ -271,6 +331,16 @@ const CatalogPage: React.FC = () => {
       )}
       {INSTAGRAM_POSTS_ENABLED && posting && clinicId && (
         <InstagramPostModal key={posting.id} clinicId={clinicId} product={posting} onClose={() => setPosting(null)} />
+      )}
+      {olxEnabled && olxProduct && clinicId && (
+        <OlxAdModal
+          key={olxProduct.id}
+          clinicId={clinicId}
+          product={olxProduct}
+          listing={olxListings.get(olxProduct.id) ?? null}
+          onClose={() => setOlxProduct(null)}
+          onChange={(listing) => updateOlxListing(olxProduct.id, listing)}
+        />
       )}
     </div>
   );

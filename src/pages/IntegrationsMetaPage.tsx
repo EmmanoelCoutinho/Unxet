@@ -26,6 +26,8 @@ import {
 } from "../components/settings/EvolutionConnectionsPanel";
 import { formatConnectionPhone } from "../lib/whatsappConnections";
 import { useConfirm } from "../components/ui/ConfirmDialog";
+import { OlxIntegrationCard } from "../modules/olx/components/OlxIntegrationCard";
+import { normalizeSegment } from "../../supabase/functions/_shared/catalogSegments.ts";
 import {
   MetaAccountSummary,
   type MetaAccountDetails,
@@ -129,7 +131,7 @@ type PlatformCardProps = {
 export const MetaIntegrationsPage: React.FC = () => {
   const { profile } = useAuth();
   const clinicId = profile?.clinic_id ?? null;
-  const { hasFeature, subscription } = useClinic();
+  const { hasFeature, subscription, clinic } = useClinic();
   const socialChannelsAllowed = hasFeature("social_channels");
 
   const [clinicName, setClinicName] = useState<string>("");
@@ -1026,6 +1028,11 @@ export const MetaIntegrationsPage: React.FC = () => {
                 Facebook.
               </div>
             </Card>
+
+            {/* OLX: anúncios dos imóveis do Catálogo (só imobiliárias com Catálogo) */}
+            {hasFeature("catalog") && normalizeSegment(clinic?.segment) === "real_estate" ? (
+              <OlxIntegrationCard clinicId={clinicId} />
+            ) : null}
           </>
         )}
       </div>

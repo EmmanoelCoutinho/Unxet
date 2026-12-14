@@ -75,6 +75,10 @@ export const CHANGE_KIND_ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 // prettier-ignore
 export const NEXT_RELEASE: ReleaseChange[] = [
   {
+    kind: "new",
+    text: "Imóveis na OLX: imobiliárias conectam a conta da OLX em Configurações > Integrações e anunciam, atualizam e retiram cada imóvel do Catálogo pelo botão OLX, vendo se o anúncio está no ar.",
+  },
+  {
     kind: "fixed",
     text: "Catálogo: foto em pé como capa não deixa mais o card do item mais alto que os outros.",
   },
