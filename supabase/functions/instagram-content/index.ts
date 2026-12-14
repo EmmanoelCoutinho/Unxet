@@ -207,7 +207,9 @@ serve(async (req) => {
       }
       if (!result.ok) {
         console.warn("[INSTAGRAM_PRIVATE_REPLY]", JSON.stringify(result.body?.error ?? {}));
-        return json(502, { error: metaErrorMessage(result.body, "Não foi possível mandar a mensagem no Direct.") });
+        const fallback =
+          "O Instagram não aceitou a mensagem no Direct. Só dá para mandar uma por comentário, até 7 dias depois dele.";
+        return json(502, { error: metaErrorMessage(result.body, fallback) });
       }
       return json(200, { id: String(result.body?.message_id ?? "") });
     }
