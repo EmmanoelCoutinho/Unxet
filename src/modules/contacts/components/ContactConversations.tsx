@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { FacebookIcon, InstagramIcon, MessageCircleIcon } from "lucide-react";
+import { OlxChannelIcon } from "../../olx/components/OlxChannelIcon";
 import { supabase } from "../../../lib/supabaseClient";
 import { conversationConnectionLabel } from "../../../lib/whatsappConnections";
 import { useOpenConversation } from "../../floatingChats/useOpenConversation";
@@ -8,7 +9,7 @@ import { StartConversationModal } from "./StartConversationModal";
 
 type ContactConversationRow = {
   id: string;
-  channel: "whatsapp" | "instagram" | "messenger";
+  channel: "whatsapp" | "instagram" | "messenger" | "olx";
   status: "open" | "pending" | "closed";
   in_bot_flow: boolean | null;
   last_message_at: string | null;
@@ -24,14 +25,18 @@ const CHANNEL_NAME: Record<ContactConversationRow["channel"], string> = {
   whatsapp: "WhatsApp",
   instagram: "Instagram",
   messenger: "Messenger",
+  olx: "OLX",
 };
 
-// Ícone do canal: WhatsApp (verde), Instagram (rosa), Messenger (azul)
+// Ícone do canal: WhatsApp (verde), Instagram (rosa), Messenger (azul), OLX (roxo)
 const ChannelIcon: React.FC<{ channel: ContactConversationRow["channel"] }> = ({
   channel,
 }) => {
   if (channel === "instagram") {
     return <InstagramIcon className="h-4 w-4 flex-shrink-0 text-pink-600" />;
+  }
+  if (channel === "olx") {
+    return <OlxChannelIcon className="h-4 w-4 flex-shrink-0 text-purple-600" />;
   }
   if (channel === "messenger") {
     return <FacebookIcon className="h-4 w-4 flex-shrink-0 text-blue-600" />;

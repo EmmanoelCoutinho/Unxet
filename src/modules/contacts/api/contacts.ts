@@ -27,7 +27,7 @@ const CONTACT_COLUMNS =
 
 type ConversationContactSummaryRow = {
   contact_id: string;
-  channel: "whatsapp" | "instagram" | "messenger";
+  channel: "whatsapp" | "instagram" | "messenger" | "olx";
   status: "open" | "pending" | "closed";
   assigned_user_id: string | null;
   last_message_at: string | null;

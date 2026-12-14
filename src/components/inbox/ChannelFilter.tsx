@@ -1,5 +1,6 @@
 import React from 'react';
 import { MessageCircleIcon, InstagramIcon, FacebookIcon } from 'lucide-react';
+import { OlxChannelIcon } from '../../modules/olx/components/OlxChannelIcon';
 import { Channel } from '../../types';
 interface ChannelFilterProps {
   selectedChannels: Channel[];
@@ -25,6 +26,10 @@ export const ChannelFilter: React.FC<ChannelFilterProps> = ({
     value: 'messenger',
     label: 'Messenger',
     icon: <FacebookIcon className="w-4 h-4" />
+  }, {
+    value: 'olx',
+    label: 'OLX',
+    icon: <OlxChannelIcon className="w-4 h-4" />
   }];
   const toggleChannel = (channel: Channel) => {
     if (selectedChannels.includes(channel)) {

@@ -36,6 +36,7 @@ import { ChatHeader } from "./ChatHeader";
 import { ConversationCampaignBanner } from "../../modules/scheduledMessages/components/ConversationCampaignBanner";
 import { ConversationDealBar } from "../../modules/leads/components/ConversationDealBar";
 import { ConversationAdBanner } from "../../modules/ads/components/ConversationAdBanner";
+import { OlxConversationBanner } from "../../modules/olx/components/OlxConversationBanner";
 import { MessageBubble } from "./MessageBubble";
 import { MessageAlbum } from "./MessageAlbum";
 import { groupAlbums } from "../../lib/messageAlbums";
@@ -177,6 +178,9 @@ function getSendFunctionName(channel: string, provider?: string) {
     case "instagram":
     case "messenger":
       return "send-meta-message";
+
+    case "olx":
+      return "send-olx-message";
 
     default:
       throw new Error(`Unsupported channel: ${channel}`);
@@ -1938,6 +1942,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <ConversationAdBanner conversationId={conversation.id} compact={isFloating} />
       )}
 
+      {conversation?.id && conversation.channel === "olx" && (
+        <OlxConversationBanner conversationId={conversation.id} compact={isFloating} />
+      )}
+
       {conversation?.id && hasFeature("scheduled_messages") && (
         <ConversationCampaignBanner
           conversationId={conversation.id}
@@ -2258,6 +2266,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           key={id}
           compact={isFloating}
           captionsSupported={conversation.channel === "whatsapp"}
+          textOnly={conversation.channel === "olx"}
           onSend={handleSendMessage}
           allowContacts={conversation.channel === "whatsapp"}
           allowVideos={conversation.channel === "whatsapp" && conversation.provider === "evolution"}

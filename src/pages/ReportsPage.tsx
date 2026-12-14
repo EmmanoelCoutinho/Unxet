@@ -57,7 +57,7 @@ import type {
   SlaGroupRow,
 } from "../modules/reports/types";
 
-const CHANNEL_OPTIONS = ["whatsapp", "instagram", "messenger"];
+const CHANNEL_OPTIONS = ["whatsapp", "instagram", "messenger", "olx"];
 
 // "ads" (Anúncios) não entra na exportação: tem consulta e tela próprias
 type Tab = Exclude<ReportType, "full"> | "ads";

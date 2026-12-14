@@ -5,19 +5,26 @@ import { Card } from "../../../components/ui/Card";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { ExternalLinkIcon, LogOutIcon } from "lucide-react";
 import { disconnectOlx, fetchOlxConnection, startOlxConnect, type OlxConnection } from "../api/olx";
+import { OLX_CHAT_ENABLED } from "../../../lib/olxChatFlag";
+import { OlxChatSection } from "./OlxChatSection";
 import { OlxLogo } from "./OlxLogo";
 
 const ACCESS_ITEMS = [
   "Publicar os imóveis do Catálogo na OLX.",
   "Atualizar e retirar anúncios sem sair do Unxet.",
   "Ver se cada anúncio está no ar, na fila ou recusado.",
+  ...(OLX_CHAT_ENABLED ? ["Receber e responder o chat da OLX na caixa de entrada."] : []),
 ];
 
 /**
  * Conta da OLX da empresa (Integrações). Aparece para imobiliárias com o
  * Catálogo no plano; os imóveis vão para a OLX pelo botão no Catálogo.
  */
-export const OlxIntegrationCard: React.FC<{ clinicId: string }> = ({ clinicId }) => {
+export const OlxIntegrationCard: React.FC<{
+  clinicId: string;
+  // Setores ativos da empresa (para escolher onde caem as conversas da OLX)
+  departments?: { id: string; name: string }[];
+}> = ({ clinicId, departments = [] }) => {
   const confirm = useConfirm();
   const [connection, setConnection] = useState<OlxConnection | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,6 +47,15 @@ export const OlxIntegrationCard: React.FC<{ clinicId: string }> = ({ clinicId })
     void load();
   }, [load]);
 
+  // Depois de mexer no chat: atualiza sem piscar o "Carregando..."
+  const refresh = async () => {
+    try {
+      setConnection(await fetchOlxConnection(clinicId));
+    } catch {
+      // mantém o que está na tela
+    }
+  };
+
   const connect = async () => {
     setBusy(true);
     try {
@@ -53,8 +69,9 @@ export const OlxIntegrationCard: React.FC<{ clinicId: string }> = ({ clinicId })
   const disconnect = async () => {
     const ok = await confirm({
       title: "Desconectar a OLX?",
-      description:
-        "Os anúncios que já estão na OLX continuam no ar. Para atualizar ou retirar algum deles pelo Unxet, conecte a conta de novo.",
+      description: connection?.chat_enabled_at
+        ? "Os anúncios que já estão na OLX continuam no ar, mas as mensagens do chat da OLX param de chegar no Unxet. Para atualizar ou retirar algum anúncio pelo Unxet, conecte a conta de novo."
+        : "Os anúncios que já estão na OLX continuam no ar. Para atualizar ou retirar algum deles pelo Unxet, conecte a conta de novo.",
       confirmLabel: "Desconectar",
       tone: "danger",
     });
@@ -137,6 +154,17 @@ export const OlxIntegrationCard: React.FC<{ clinicId: string }> = ({ clinicId })
             <p className="mt-4 text-xs text-gray-500">
               A conta precisa ter um plano profissional para empresas na OLX para anunciar por integração.
             </p>
+          )}
+
+          {!loading && !error && connection && (
+            <OlxChatSection
+              clinicId={clinicId}
+              connection={connection}
+              departments={departments}
+              busy={busy}
+              onReconnect={() => void connect()}
+              onChanged={() => void refresh()}
+            />
           )}
 
           {!loading && !error && (

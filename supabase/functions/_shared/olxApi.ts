@@ -7,14 +7,17 @@
 // O access_token da OLX não expira e não tem renovação: se a pessoa revogar,
 // as chamadas passam a responder 401 e a empresa conecta de novo.
 
+import { olxScopes } from "./olxChat.ts";
+
 const AUTH_URL = (Deno.env.get("OLX_AUTH_URL") ?? "https://auth.olx.com.br").replace(/\/+$/, "");
 const APPS_URL = (Deno.env.get("OLX_APPS_URL") ?? "https://apps.olx.com.br").replace(/\/+$/, "");
 const CLIENT_ID = Deno.env.get("OLX_CLIENT_ID") ?? "";
 const CLIENT_SECRET = Deno.env.get("OLX_CLIENT_SECRET") ?? "";
 const REDIRECT_URI = Deno.env.get("OLX_REDIRECT_URI") ?? "";
 
-// Só o que usamos agora: quem é a conta e enviar anúncios
-export const OLX_SCOPES = "basic_user_info autoupload";
+// Chat da OLX (escopo "chat"): só com a chave ligada, depois do front novo
+export const olxChatEnabled = () => (Deno.env.get("OLX_CHAT_ENABLED") ?? "false") === "true";
+export const OLX_SCOPES = olxScopes(olxChatEnabled());
 const TIMEOUT_MS = 20_000;
 
 export const olxConfigured = () => Boolean(CLIENT_ID && CLIENT_SECRET && REDIRECT_URI);
@@ -101,4 +104,27 @@ export const olxAdStatus = (token: string, listId: string) =>
   call(`${APPS_URL}/autoupload/ads/${encodeURIComponent(listId)}`, {
     method: "GET",
     headers: { Authorization: `Bearer ${token}` },
+  });
+
+/** Cadastra (201) ou troca (200) a URL que recebe o chat da conta. */
+export const olxChatWebhookSet = (token: string, webhookUrl: string) =>
+  call(`${APPS_URL}/autoservice/v1/chat`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ webhook: webhookUrl }),
+  });
+
+/** Para de mandar o chat da conta (400 = a conta não tinha cadastro). */
+export const olxChatWebhookDelete = (token: string) =>
+  call(`${APPS_URL}/autoservice/v1/chat`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+/** Resposta no chat. messageId é nosso: volta no eco do webhook. */
+export const olxChatSend = (token: string, params: { chatId: string; text: string; messageId: string }) =>
+  call(`${APPS_URL}/autoservice/v1/chat/send`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ textMessage: params.text, messageId: params.messageId, chatId: params.chatId }),
   });

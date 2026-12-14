@@ -498,3 +498,11 @@ verify_jwt = false
 # pg_cron de hora em hora: a function confere o x-internal-secret
 [functions.instagram-stories-sync]
 verify_jwt = false
+
+# Chat da OLX: a OLX chama sem JWT; o código da URL identifica a empresa
+[functions.olx-chat]
+verify_jwt = false
+
+# Confere o login do atendente dentro da function (como send-meta-message)
+[functions.send-olx-message]
+verify_jwt = false
