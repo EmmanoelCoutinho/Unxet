@@ -24,6 +24,7 @@ import {
   type InstagramComment,
   type InstagramMedia,
 } from "../modules/instagram/api/instagram";
+import { canSendPrivateReply, replyDraft, withMention } from "../modules/instagram/lib/commentReplies";
 
 const number = (value: number | null | undefined) =>
   typeof value === "number" ? value.toLocaleString("pt-BR") : "—";
@@ -45,7 +46,7 @@ const Metric: React.FC<{ icon: React.ElementType; label: string; value: number |
   </div>
 );
 
-/** Um comentário com a caixa de resposta (no post ou no Direct). */
+/** Um comentário com a caixa de resposta: no post (marca a pessoa) ou no Direct. */
 const CommentItem: React.FC<{
   clinicId: string;
   comment: InstagramComment;
@@ -54,49 +55,43 @@ const CommentItem: React.FC<{
   onSentDirect: () => void;
   onReplied: () => void;
 }> = ({ clinicId, comment, productName, sentDirect, onSentDirect, onReplied }) => {
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"public" | "direct" | null>(null);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState<"public" | "direct" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const directAllowed = canSendPrivateReply(comment.timestamp);
+  const who = `@${comment.username ?? "alguém"}`;
 
-  const start = (mode: "public" | "direct") => {
-    setOpen(true);
-    if (!text) {
-      const who = comment.username ? `@${comment.username} ` : "";
-      setText(
-        mode === "public"
-          ? `${who}Olá! Te mandamos os detalhes no Direct.`
-          : `Olá${comment.username ? `, ${comment.username}` : ""}! Vi seu comentário${productName ? ` sobre ${productName}` : ""}. Posso te passar mais informações por aqui?`,
-      );
-    }
+  const start = (next: "public" | "direct") => {
+    setMode(next);
+    setText(replyDraft(next, comment.username, productName));
   };
 
-  const send = async (mode: "public" | "direct") => {
-    const message = text.trim();
-    if (!message) return;
-    setBusy(mode);
+  const send = async () => {
+    if (!mode || !text.trim()) return;
+    setBusy(true);
     try {
       if (mode === "public") {
-        await replyToComment(clinicId, comment.id, message);
+        await replyToComment(clinicId, comment.id, withMention(text, comment.username));
         toast.success("Resposta publicada.");
-        setText("");
-        setOpen(false);
         onReplied();
       } else {
-        await sendPrivateReply(clinicId, comment.id, message);
+        await sendPrivateReply(clinicId, comment.id, text.trim());
         toast.success("Mensagem enviada no Direct. A conversa aparece no Unxet quando a pessoa responder.");
         onSentDirect();
       }
+      setMode(null);
+      setText("");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível enviar.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   return (
     <li className="rounded-xl border border-slate-200 bg-white p-3">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-semibold text-slate-900">@{comment.username ?? "alguém"}</span>
+        <span className="text-sm font-semibold text-slate-900">{who}</span>
         <span className="text-[11px] text-slate-400">{when(comment.timestamp)}</span>
       </div>
       <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-slate-700">{comment.text}</p>
@@ -111,54 +106,57 @@ const CommentItem: React.FC<{
         </ul>
       )}
 
-      {open ? (
+      {mode ? (
         <div className="mt-2 space-y-2">
+          <p className="text-[11px] font-semibold text-slate-500">
+            {mode === "public" ? "Resposta pública no post" : `Mensagem no Direct de ${who} (só uma por comentário)`}
+          </p>
           <textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
             rows={3}
             maxLength={1000}
             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-400 focus:outline-none"
-            aria-label={`Resposta para @${comment.username ?? "alguém"}`}
+            aria-label={mode === "public" ? `Resposta no post para ${who}` : `Mensagem no Direct para ${who}`}
           />
           <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={busy !== null}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setMode(null)} disabled={busy}>
               Cancelar
             </Button>
             <Button
               type="button"
-              variant="ghost"
               size="sm"
-              onClick={() => void send("direct")}
-              disabled={busy !== null || !text.trim() || sentDirect}
-              className="inline-flex items-center gap-1 border border-slate-200"
-            >
-              <SendIcon className="h-3.5 w-3.5" />
-              {busy === "direct" ? "Enviando..." : sentDirect ? "Enviado no Direct" : "Mandar no Direct"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void send("public")}
-              disabled={busy !== null || !text.trim()}
+              onClick={() => void send()}
+              disabled={busy || !text.trim()}
               className="inline-flex items-center gap-1"
             >
-              <MessageCircleIcon className="h-3.5 w-3.5" />
-              {busy === "public" ? "Respondendo..." : "Responder no post"}
+              {mode === "public" ? (
+                <MessageCircleIcon className="h-3.5 w-3.5" />
+              ) : (
+                <SendIcon className="h-3.5 w-3.5" />
+              )}
+              {busy ? "Enviando..." : mode === "public" ? "Responder no post" : "Mandar no Direct"}
             </Button>
           </div>
         </div>
       ) : (
-        <div className="mt-2 flex gap-3 text-xs font-semibold">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold">
           <button type="button" onClick={() => start("public")} className="text-blue-700 hover:underline">
             Responder
           </button>
           {sentDirect ? (
             <span className="text-emerald-700">Enviado no Direct</span>
-          ) : (
+          ) : directAllowed ? (
             <button type="button" onClick={() => start("direct")} className="text-blue-700 hover:underline">
               Mandar no Direct
             </button>
+          ) : (
+            <span
+              className="font-normal text-slate-400"
+              title="O Instagram só deixa mandar no Direct até 7 dias depois do comentário."
+            >
+              Direct só até 7 dias após o comentário
+            </span>
           )}
         </div>
       )}
@@ -296,7 +294,7 @@ const InstagramPage: React.FC = () => {
                 <div className="space-y-2 p-3">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="truncate text-sm font-semibold text-slate-900">
-                      {post.product ? post.product.name : post.code ? `Cód. ${post.code}` : "Sem cadastro ligado"}
+                      {post.product ? post.product.name : post.code ? `Cód. ${post.code}` : "Sem item do Catálogo"}
                     </span>
                     <span className="shrink-0 text-[11px] text-slate-400">{when(post.timestamp)}</span>
                   </div>
@@ -323,8 +321,14 @@ const InstagramPage: React.FC = () => {
                 <div>
                   <h2 className="text-sm font-semibold text-slate-900">Comentários</h2>
                   <p className="text-xs text-slate-500">
-                    {selected.product ? `${selected.product.name} · Cód. ${selected.code}` : "Post sem cadastro ligado"}
+                    {selected.product ? `${selected.product.name} · Cód. ${selected.code}` : "Post sem item do Catálogo"}
                   </p>
+                  {!selected.product && (
+                    <p className="mt-1 text-[11px] leading-snug text-slate-400">
+                      A legenda não tem o "Cód." de um item do Catálogo, então o Unxet não sabe de qual item o post
+                      fala. Posts publicados pelo Catálogo já saem com ele.
+                    </p>
+                  )}
                 </div>
                 {selected.permalink && (
                   <a
