@@ -175,6 +175,11 @@ export const StartConversationModal: React.FC<{
                 ? " Pelo WhatsApp oficial, o primeiro contato precisa de um modelo aprovado: use Campanhas."
                 : " Conecte um número em Integrações para iniciar conversas."}
             </p>
+          ) : qrNumbers.length === 1 ? (
+            // Um número só: não há o que escolher, só avisa por onde sai
+            <p id="start-connection" className="mt-1 text-sm text-slate-700">
+              {whatsappConnectionLabel(qrNumbers[0])}
+            </p>
           ) : (
             <>
               <select

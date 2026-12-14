@@ -78,6 +78,15 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-14",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Iniciar conversa: com um só WhatsApp conectado, o sistema não pergunta mais por qual número falar. Ele só mostra por onde a conversa vai sair.",
+      },
+    ],
+  },
+  {
     date: "2026-12-11",
     changes: [
       {
