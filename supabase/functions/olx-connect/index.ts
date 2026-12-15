@@ -15,6 +15,8 @@
  *                   continuam na OLX.
  *   chat_retry    → tenta de novo cadastrar o chat, sem novo login.
  *   chat_settings → setor em que caem as conversas da OLX (vazio = padrão).
+ *   balance       → saldo do plano da OLX: anúncios e destaques usados,
+ *                   disponíveis e a próxima renovação.
  */
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -23,6 +25,7 @@ import { clinicHasFeature } from "../_shared/plan.ts";
 import {
   OLX_SCOPES,
   olxAuthorizeUrl,
+  olxBalance,
   olxBasicUserInfo,
   olxChatEnabled,
   olxChatWebhookDelete,
@@ -31,6 +34,7 @@ import {
   olxExchangeCode,
 } from "../_shared/olxApi.ts";
 import { newWebhookKey, olxWebhookUrl, scopesIncludeChat } from "../_shared/olxChat.ts";
+import { parseOlxBalance } from "../_shared/olxInfo.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -245,6 +249,27 @@ serve(async (req) => {
       if (error) throw error;
       if (!updated) return json(409, { error: "Conecte a conta da OLX primeiro." });
       return json(200, { ok: true, departmentId });
+    }
+
+    if (action === "balance") {
+      const { data: current, error } = await admin
+        .from("olx_connections")
+        .select("access_token")
+        .eq("clinic_id", clinicId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!current?.access_token) return json(409, { error: "Conecte a conta da OLX primeiro." });
+      const result = await olxBalance(current.access_token);
+      if (result.status === 401) {
+        return json(409, { error: "A OLX recusou o acesso. Conecte a conta de novo." });
+      }
+      // 410: o plano da conta não controla limite de anúncios
+      if (result.status === 410) return json(200, { balance: null, unlimited: true });
+      if (!result.ok) {
+        console.warn("[OLX_BALANCE]", result.status, String(result.body?.reason ?? ""));
+        return json(502, { error: "A OLX não respondeu o saldo do plano. Tente de novo." });
+      }
+      return json(200, { balance: parseOlxBalance(result.body), unlimited: false });
     }
 
     return json(400, { error: "Ação inválida." });

@@ -83,6 +83,10 @@ export const NEXT_RELEASE: ReleaseChange[] = [
     text: "Chat da OLX na caixa de entrada: as mensagens de quem se interessa por um anúncio chegam no canal OLX, com o imóvel no topo da conversa, e a resposta sai pelo Unxet (só texto). Quem já conectou a OLX precisa conectar de novo em Configurações > Integrações.",
   },
   {
+    kind: "improved",
+    text: "OLX: o card em Configurações > Integrações mostra o saldo do plano (anúncios usados, destaques disponíveis e a renovação), e o anúncio de cada imóvel mostra o último e o próximo destaque e quantos interessados vieram pelo chat.",
+  },
+  {
     kind: "fixed",
     text: "Catálogo: foto em pé como capa não deixa mais o card do item mais alto que os outros.",
   },

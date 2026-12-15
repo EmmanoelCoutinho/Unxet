@@ -106,6 +106,20 @@ export const olxAdStatus = (token: string, listId: string) =>
     headers: { Authorization: `Bearer ${token}` },
   });
 
+/** Saldo do plano profissional: anúncios e destaques (410 = plano sem limite). */
+export const olxBalance = (token: string) =>
+  call(`${APPS_URL}/autoupload/balance`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+/** Destaques aplicados e agendados de até 10 anúncios (por list_id). */
+export const olxBumps = (token: string, listIds: string[]) =>
+  call(`${APPS_URL}/autoupload/v1/bump/ads?list_ids=${listIds.slice(0, 10).map(encodeURIComponent).join(",")}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+  });
+
 /** Cadastra (201) ou troca (200) a URL que recebe o chat da conta. */
 export const olxChatWebhookSet = (token: string, webhookUrl: string) =>
   call(`${APPS_URL}/autoservice/v1/chat`, {

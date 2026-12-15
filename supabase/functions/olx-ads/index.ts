@@ -10,7 +10,8 @@
  *   publish → envia (ou atualiza) o anúncio. A OLX valida na hora e modera
  *             depois; o anúncio fica "sending" até a consulta dizer como ficou.
  *   remove  → pede para retirar o anúncio da OLX.
- *   status  → consulta a OLX e atualiza a situação guardada.
+ *   status  → consulta a OLX e atualiza a situação guardada. Devolve também
+ *             os destaques do anúncio e quantos interessados vieram pelo chat.
  *
  * As fotos estão no bucket privado: a OLX recebe links assinados de 7 dias,
  * tempo de sobra para a fila dela baixar.
@@ -22,7 +23,8 @@ import { clinicHasFeature } from "../_shared/plan.ts";
 import { MEDIA_BUCKET } from "../_shared/media.ts";
 import { attributeLines, normalizeSegment } from "../_shared/catalogSegments.ts";
 import { buildOlxAd, olxAdProblems, parseAdState, parseImportResponse } from "../_shared/olxAd.ts";
-import { olxAdStatus, olxImport, olxImportStatus } from "../_shared/olxApi.ts";
+import { olxAdStatus, olxBumps, olxChatEnabled, olxImport, olxImportStatus } from "../_shared/olxApi.ts";
+import { bumpSummary, parseOlxBumps } from "../_shared/olxInfo.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -47,6 +49,46 @@ const json = (status: number, body: Record<string, unknown>) =>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LISTING_COLUMNS = "id, product_id, ad_id, status, list_id, url, last_error, last_sent_at, last_checked_at, updated_at";
+
+const INTEREST_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const INTEREST_MAX_ROWS = 2000;
+
+/** Destaques (pergunta à OLX) e interessados pelo chat (nossa base). */
+const listingDetails = async (admin, token: string, productId: string, listing) => {
+  let bumps = null;
+  if (listing?.status === "published" && listing.list_id) {
+    const result = await olxBumps(token, [listing.list_id]);
+    if (result.ok) bumps = bumpSummary(parseOlxBumps(result.body).get(String(listing.list_id)));
+    else if (result.status !== 401) console.warn("[OLX_BUMPS]", result.status, String(result.body?.reason ?? ""));
+  }
+
+  let interested = null;
+  if (olxChatEnabled()) {
+    const { data, error } = await admin
+      .from("olx_conversations")
+      .select("created_at, updated_at, conversation:conversations ( contact_id )")
+      .eq("product_id", productId)
+      .order("updated_at", { ascending: false })
+      .limit(INTEREST_MAX_ROWS);
+    if (error) {
+      console.warn("[OLX_INTERESTED]", error.message);
+    } else {
+      const since = Date.now() - INTEREST_WINDOW_MS;
+      const all = new Set<string>();
+      const recent = new Set<string>();
+      for (const row of data ?? []) {
+        const conv = Array.isArray(row.conversation) ? row.conversation[0] : row.conversation;
+        const contactId = conv?.contact_id;
+        if (!contactId) continue;
+        all.add(contactId);
+        if (new Date(row.created_at).getTime() >= since) recent.add(contactId);
+      }
+      interested = { total: all.size, last30Days: recent.size, lastAt: data?.[0]?.updated_at ?? null };
+    }
+  }
+
+  return { bumps, interested };
+};
 
 const RECONNECT = "A OLX recusou o acesso. Um administrador precisa conectar a conta de novo em Integrações.";
 
@@ -171,7 +213,7 @@ serve(async (req) => {
       }
 
       const updated = await save(existing.id, { ...patch, last_checked_at: new Date(now).toISOString() });
-      return json(200, { listing: updated });
+      return json(200, { listing: updated, details: await listingDetails(admin, token, productId, updated) });
     }
 
     // ─── remove ────────────────────────────────────────────────────────────

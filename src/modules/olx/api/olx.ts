@@ -152,10 +152,45 @@ const FALLBACK: Record<OlxAdAction, string> = {
   status: "Não foi possível consultar a OLX.",
 };
 
-export const olxAdAction = async (productId: string, action: OlxAdAction): Promise<OlxListing | null> => {
-  const data = await invoke<{ listing?: OlxListing | null }>("olx-ads", { action, productId }, FALLBACK[action]);
-  return data?.listing ?? null;
+/** Destaques do anúncio e interessados que vieram pelo chat da OLX. */
+export type OlxListingDetails = {
+  bumps: { lastAt: string | null; nextAt: string | null } | null;
+  interested: { total: number; last30Days: number; lastAt: string | null } | null;
 };
+
+export const olxAdAction = async (productId: string, action: OlxAdAction): Promise<OlxListing | null> =>
+  (await olxAdActionWithDetails(productId, action)).listing;
+
+/** Igual a olxAdAction; a consulta de situação ("status") traz também os detalhes. */
+export const olxAdActionWithDetails = async (
+  productId: string,
+  action: OlxAdAction,
+): Promise<{ listing: OlxListing | null; details: OlxListingDetails | null }> => {
+  const data = await invoke<{ listing?: OlxListing | null; details?: OlxListingDetails | null }>(
+    "olx-ads",
+    { action, productId },
+    FALLBACK[action],
+  );
+  return { listing: data?.listing ?? null, details: data?.details ?? null };
+};
+
+type OlxCounter = { performed: number; available: number; total: number };
+
+/** Saldo do plano profissional da OLX (unlimited = plano sem limite de anúncios). */
+export type OlxBalance = {
+  balance: {
+    planName: string | null;
+    ads: OlxCounter | null;
+    bumpsPlan: OlxCounter | null;
+    bumpsAdditional: OlxCounter | null;
+    lastRenewAt: string | null;
+    nextRenewAt: string | null;
+  } | null;
+  unlimited: boolean;
+};
+
+export const fetchOlxBalance = (clinicId: string) =>
+  invoke<OlxBalance>("olx-connect", { action: "balance", clinicId }, "Não foi possível ver o saldo do plano da OLX.");
 
 /** Situação em poucas palavras, para o selo do card e o modal. */
 export const OLX_STATUS_LABEL: Record<OlxListingStatus, string> = {
