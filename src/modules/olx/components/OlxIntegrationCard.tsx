@@ -6,6 +6,7 @@ import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { ExternalLinkIcon, LogOutIcon } from "lucide-react";
 import { disconnectOlx, fetchOlxConnection, startOlxConnect, type OlxConnection } from "../api/olx";
 import { OLX_CHAT_ENABLED } from "../../../lib/olxChatFlag";
+import { OlxBalanceSection } from "./OlxBalanceSection";
 import { OlxChatSection } from "./OlxChatSection";
 import { OlxLogo } from "./OlxLogo";
 
@@ -13,6 +14,7 @@ const ACCESS_ITEMS = [
   "Publicar os imóveis do Catálogo na OLX.",
   "Atualizar e retirar anúncios sem sair do Unxet.",
   "Ver se cada anúncio está no ar, na fila ou recusado.",
+  "Acompanhar o saldo do plano e os destaques de cada anúncio.",
   ...(OLX_CHAT_ENABLED ? ["Receber e responder o chat da OLX na caixa de entrada."] : []),
 ];
 
@@ -155,6 +157,8 @@ export const OlxIntegrationCard: React.FC<{
               A conta precisa ter um plano profissional para empresas na OLX para anunciar por integração.
             </p>
           )}
+
+          {!loading && !error && connection && <OlxBalanceSection clinicId={clinicId} />}
 
           {!loading && !error && connection && (
             <OlxChatSection

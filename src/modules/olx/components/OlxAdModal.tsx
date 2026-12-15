@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangleIcon, ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { AlertTriangleIcon, ExternalLinkIcon, MessageCircleIcon, RefreshCwIcon, TrendingUpIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button } from "../../../components/ui/Button";
@@ -11,11 +11,12 @@ import type { Product } from "../../catalog/types";
 import { olxAdProblems } from "../../../../supabase/functions/_shared/olxAd.ts";
 import {
   fetchOlxConnection,
-  olxAdAction,
+  olxAdActionWithDetails,
   OlxError,
   OLX_STATUS_LABEL,
   type OlxAdAction,
   type OlxListing,
+  type OlxListingDetails,
 } from "../api/olx";
 
 const STATUS_TONE: Record<OlxListing["status"], string> = {
@@ -29,6 +30,10 @@ const STATUS_TONE: Record<OlxListing["status"], string> = {
 
 const formatDate = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
+
+const formatDay = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { dateStyle: "short" });
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Anúncio do imóvel na OLX: o que falta, enviar, atualizar e retirar. */
 export const OlxAdModal: React.FC<{
@@ -46,6 +51,7 @@ export const OlxAdModal: React.FC<{
   const [phone, setPhone] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState<OlxAdAction | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [details, setDetails] = useState<OlxListingDetails | null>(null);
   const refreshed = useRef(false);
 
   const apply = (next: OlxListing | null) => {
@@ -70,8 +76,9 @@ export const OlxAdModal: React.FC<{
     setBusy(action);
     setError(null);
     try {
-      const next = await olxAdAction(product.id, action);
+      const { listing: next, details: nextDetails } = await olxAdActionWithDetails(product.id, action);
       apply(next);
+      if (action === "status") setDetails(nextDetails);
       if (!quiet && action === "publish") toast.success("Anúncio enviado. A OLX confere antes de colocar no ar.");
       if (!quiet && action === "remove") toast.success("Retirada pedida à OLX.");
     } catch (err) {
@@ -194,6 +201,45 @@ export const OlxAdModal: React.FC<{
                 {listing.last_error && <p className="mt-2 text-red-700">{listing.last_error}</p>}
                 {listing.last_sent_at && (
                   <p className="mt-2 text-xs text-slate-500">Último envio em {formatDate(listing.last_sent_at)}</p>
+                )}
+                {details?.bumps && listing.status === "published" && (
+                  <p className="mt-3 flex items-start gap-2 border-t border-slate-100 pt-3 text-slate-700">
+                    <TrendingUpIcon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                    <span>
+                      {details.bumps.lastAt || details.bumps.nextAt ? (
+                        <>
+                          {details.bumps.lastAt && <>Último destaque em {formatDay(details.bumps.lastAt)}.</>}
+                          {details.bumps.lastAt && details.bumps.nextAt && " "}
+                          {details.bumps.nextAt && <>Próximo destaque em {formatDay(details.bumps.nextAt)}.</>}
+                        </>
+                      ) : (
+                        "Sem destaque aplicado na OLX."
+                      )}
+                    </span>
+                  </p>
+                )}
+                {details?.interested && (
+                  <p className="mt-3 flex items-start gap-2 border-t border-slate-100 pt-3 text-slate-700">
+                    <MessageCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                    <span>
+                      {details.interested.total === 0 ? (
+                        "Nenhum interessado pelo chat da OLX ainda."
+                      ) : (
+                        <>
+                          <strong>{plural(details.interested.total, "interessado", "interessados")}</strong> pelo chat da
+                          OLX
+                          {details.interested.last30Days !== details.interested.total &&
+                            ` (${details.interested.last30Days} nos últimos 30 dias)`}
+                          .
+                          {details.interested.lastAt && (
+                            <span className="block text-xs text-slate-500">
+                              Última mensagem em {formatDate(details.interested.lastAt)}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </span>
+                  </p>
                 )}
               </div>
             ) : (
