@@ -88,6 +88,10 @@ const RELEASE_ENTRIES: ReleaseEntry[] = [
         kind: "improved",
         text: "Admin e cargos que veem todas as conversas respondem em qualquer conversa, a qualquer momento, sem precisar se adicionar nela. A conversa continua com o atendente responsável.",
       },
+      {
+        kind: "fixed",
+        text: "Lista de conversas: a bolinha azul com o número de mensagens não lidas ficava escondida atrás da aba do Chat da equipe, na borda direita da tela. Agora a aba tem o seu espaço e a bolinha aparece sempre.",
+      },
     ],
   },
   {

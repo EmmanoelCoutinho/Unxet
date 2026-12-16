@@ -119,6 +119,19 @@ export const internalDockTabOffset = (dock: InternalDockState) =>
       )
     : 0;
 
+/**
+ * Faixa da borda direita que a aba em pé (ou a setinha) cobre. As telas
+ * reservam essa largura para a aba não esconder o que encosta na direita,
+ * como a bolinha de não lidas da lista de conversas. Aberta no canto, a
+ * janela flutua por cima e não reserva nada.
+ */
+export const internalDockEdgeWidth = (dock: InternalDockState) =>
+  dock.available && !dock.expanded
+    ? dock.hidden
+      ? DOCK_HANDLE_WIDTH
+      : DOCK_TAB_WIDTH
+    : 0;
+
 export const internalDock = {
   setAvailable: (available: boolean) => setState({ available }),
   /** Expande a janela; com `threadId`, já abre essa conversa. */
