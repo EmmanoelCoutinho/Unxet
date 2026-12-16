@@ -14,7 +14,7 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getAuthenticatedUser, getClinicMembership } from "../_shared/security.ts";
-import { isConversationParticipant } from "../_shared/conversationParticipants.ts";
+import { canReplyAssignedConversation } from "../_shared/conversationParticipants.ts";
 import { clinicIsSuspended } from "../_shared/plan.ts";
 import { evolutionQuoted, normalizeReaction } from "../_shared/messageReply.ts";
 import { evolutionRecipient } from "../_shared/whatsappGroups.ts";
@@ -92,13 +92,13 @@ serve(async (req) => {
     }
     const conversation = message.conversations;
 
-    // Mesma regra do envio: conversa atribuída → responsável e adicionados;
+    // Mesma regra do envio: conversa atribuída → responsável, adicionados e
+    // quem vê todas as conversas (admin, supervisor);
     // sem responsável → membros do departamento
     const membership = await getClinicMembership(admin, user.id, conversation.clinic_id);
     let allowed = !!membership;
     if (allowed && conversation.assigned_user_id) {
-      allowed = conversation.assigned_user_id === user.id ||
-        await isConversationParticipant(admin, conversation.id, user.id);
+      allowed = await canReplyAssignedConversation(admin, conversation, user.id);
     } else if (allowed) {
       const { data: deptMember } = await admin
         .from("department_members")

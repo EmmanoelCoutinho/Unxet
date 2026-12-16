@@ -35,3 +35,29 @@ export async function listConversationParticipantIds(admin, conversationId: stri
   }
   return (data ?? []).map((row) => row.user_id).filter(Boolean);
 }
+
+/**
+ * Quem responde numa conversa atribuída: o responsável, os atendentes
+ * adicionados e quem vê todas as conversas (admin e cargos com
+ * conversations.all), que entram a qualquer momento sem se adicionar.
+ * Em caso de erro, não.
+ */
+export async function canReplyAssignedConversation(
+  admin,
+  conversation: { id: string; clinic_id: string; assigned_user_id: string | null },
+  userId: string,
+): Promise<boolean> {
+  if (!userId || !conversation?.id) return false;
+  if (conversation.assigned_user_id === userId) return true;
+  if (await isConversationParticipant(admin, conversation.id, userId)) return true;
+  const { data, error } = await admin.rpc("clinic_user_has_permission", {
+    p_user_id: userId,
+    p_clinic_id: conversation.clinic_id,
+    p_permission: "conversations.all",
+  });
+  if (error) {
+    console.error("participants.permission_failed", conversation.id, error);
+    return false;
+  }
+  return data === true;
+}

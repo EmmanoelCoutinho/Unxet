@@ -1175,15 +1175,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (conversation.connectionRemoved) return false;
 
     if (conversation.assignedTo) {
-      // O responsável e os atendentes adicionados respondem
+      // O responsável e os atendentes adicionados respondem; quem vê todas as
+      // conversas (admin, supervisor) entra a qualquer momento, sem se adicionar
       return (
         conversation.assignedTo === authUser.id ||
-        participantIds.includes(authUser.id)
+        participantIds.includes(authUser.id) ||
+        seesAllConversations
       );
     }
 
     return true;
-  }, [authUser, conversation, participantIds]);
+  }, [authUser, conversation, participantIds, seesAllConversations]);
 
   // Menu da setinha no balão: responder citando e reagir só no WhatsApp
   // (QR Code e oficial); apagar depende da permissão do cargo

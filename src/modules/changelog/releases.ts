@@ -78,6 +78,19 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-16",
+    changes: [
+      {
+        kind: "improved",
+        text: "Admin e cargos que veem todas as conversas: na conversa de um atendente, a bolinha azul mostra quantas mensagens ele ainda não leu. Ela some quando o atendente abre a conversa.",
+      },
+      {
+        kind: "improved",
+        text: "Admin e cargos que veem todas as conversas respondem em qualquer conversa, a qualquer momento, sem precisar se adicionar nela. A conversa continua com o atendente responsável.",
+      },
+    ],
+  },
+  {
     date: "2026-12-14",
     changes: [
       {

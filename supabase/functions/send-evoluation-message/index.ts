@@ -7,7 +7,7 @@ import { BLOCKED_CONTACT_CODE, BLOCKED_CONTACT_ERROR } from "../_shared/contactB
 import { clinicIsSuspended } from "../_shared/plan.ts";
 import { parseSharedContact, sharedContactText, toEvolutionContact } from "../_shared/contactCard.ts";
 import { loadAgentSender, signText } from "../_shared/agentSignature.ts";
-import { isConversationParticipant } from "../_shared/conversationParticipants.ts";
+import { canReplyAssignedConversation } from "../_shared/conversationParticipants.ts";
 import { evolutionQuoted, loadReplyTarget, replyColumns } from "../_shared/messageReply.ts";
 import { isGroupJid } from "../_shared/whatsappGroups.ts";
 import { parseSharedLocation, sharedLocationText, toEvolutionLocation } from "../_shared/sharedLocation.ts";
@@ -169,13 +169,14 @@ serve(async (req)=>{
      * =========================================================
      * AUTORIZAÇÃO (mesma regra do send-whatsapp-message)
      * - precisa ser membro da clínica da conversa
-     * - conversa atribuída: só o responsável e os atendentes adicionados a ela
+     * - conversa atribuída: o responsável, os atendentes adicionados a ela e
+     *   quem vê todas as conversas (admin, supervisor)
      * - sem responsável: só membros do departamento da conversa
      * =========================================================
      */ const membership = await getClinicMembership(adminSupabase, user.id, conversation.clinic_id);
     let allowed = !!membership;
     if (allowed && conversation.assigned_user_id) {
-      allowed = conversation.assigned_user_id === user.id || await isConversationParticipant(adminSupabase, conversation.id, user.id);
+      allowed = await canReplyAssignedConversation(adminSupabase, conversation, user.id);
     } else if (allowed) {
       const { data: deptMember } = await adminSupabase.from("department_members").select("department_id").eq("department_id", conversation.department_id).eq("clinic_user_id", user.id).maybeSingle();
       allowed = !!deptMember;
