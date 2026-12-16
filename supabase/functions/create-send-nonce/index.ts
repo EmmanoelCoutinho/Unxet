@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { isConversationParticipant } from "../_shared/conversationParticipants.ts";
+import { canReplyAssignedConversation } from "../_shared/conversationParticipants.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
@@ -84,21 +84,17 @@ async function canReplyToConversation(opts) {
     reason: "not_in_clinic"
   };
   const role = safeStr(cu.role);
-  // REGRA 1: conversa atribuída -> somente o assigned e os atendentes
-  // adicionados à conversa enviam (admin NÃO fura)
+  // REGRA 1: conversa atribuída -> o assigned, os atendentes adicionados à
+  // conversa e quem vê todas as conversas (admin, supervisor) enviam
   if (assignedUserId) {
-    if (assignedUserId !== userId && await isConversationParticipant(supabaseAdmin, conversationId, userId)) {
-      return {
-        ok: true,
-        reason: "participant",
-        role,
-        conv
-      };
-    }
-    const ok = assignedUserId === userId;
+    const ok = await canReplyAssignedConversation(supabaseAdmin, {
+      id: conversationId,
+      clinic_id: clinicId,
+      assigned_user_id: assignedUserId
+    }, userId);
     return {
       ok,
-      reason: ok ? "assigned_owner" : "assigned_not_owner",
+      reason: !ok ? "assigned_not_owner" : assignedUserId === userId ? "assigned_owner" : "participant_or_supervisor",
       role,
       conv
     };

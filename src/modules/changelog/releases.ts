@@ -98,6 +98,32 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-16",
+    changes: [
+      {
+        kind: "improved",
+        text: "Admin e cargos que veem todas as conversas: na conversa de um atendente, a bolinha azul mostra quantas mensagens ele ainda não leu. Ela some quando o atendente abre a conversa.",
+      },
+      {
+        kind: "improved",
+        text: "Admin e cargos que veem todas as conversas respondem em qualquer conversa, a qualquer momento, sem precisar se adicionar nela. A conversa continua com o atendente responsável.",
+      },
+      {
+        kind: "fixed",
+        text: "Lista de conversas: a bolinha azul com o número de mensagens não lidas ficava escondida atrás da aba do Chat da equipe, na borda direita da tela. Agora a aba tem o seu espaço e a bolinha aparece sempre.",
+      },
+    ],
+  },
+  {
+    date: "2026-12-14",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Iniciar conversa: com um só WhatsApp conectado, o sistema não pergunta mais por qual número falar. Ele só mostra por onde a conversa vai sair.",
+      },
+    ],
+  },
+  {
     date: "2026-12-11",
     changes: [
       {

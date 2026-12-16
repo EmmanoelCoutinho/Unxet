@@ -488,15 +488,49 @@ export function useConversations(options: UseConversationsOptions = {}) {
             );
           });
 
-          mapped = mapped.map((c) => ({
-            ...c,
-            // Conversa de outro atendente não conta como não lida para o admin;
-            // a que está com o bot ainda não entrou na fila
-            unreadCount:
-              c.inBotFlow || isAssignedToOther(c, authUser.id)
-                ? 0
-                : (countMap.get(c.id) ?? 0),
-          }));
+          // Conversa de outro atendente: quem vê todas (admin) acompanha o
+          // que o responsável ainda não leu
+          const assigneeIds = seesAllConversations
+            ? mapped
+                .filter((c) => !c.inBotFlow && isAssignedToOther(c, authUser.id))
+                .map((c) => c.id)
+            : [];
+          const assigneeCountMap = new Map<string, number>();
+          if (assigneeIds.length > 0) {
+            const { data: assigneeCounts, error: assigneeError } =
+              await supabase.rpc("get_assignee_unread_counts", {
+                p_conversation_ids: assigneeIds,
+              });
+            // Sem a contagem do responsável, a bolinha só não aparece
+            if (assigneeError) {
+              console.warn("get_assignee_unread_counts falhou:", assigneeError);
+            }
+            (assigneeCounts ?? []).forEach((r: any) => {
+              assigneeCountMap.set(
+                String(r.conversation_id),
+                Number(r.unread_count ?? 0),
+              );
+            });
+          }
+
+          mapped = mapped.map((c) => {
+            // A que está com o bot ainda não entrou na fila
+            if (c.inBotFlow) return { ...c, unreadCount: 0, unreadByAssignee: false };
+            if (isAssignedToOther(c, authUser.id)) {
+              return {
+                ...c,
+                unreadCount: seesAllConversations
+                  ? (assigneeCountMap.get(c.id) ?? 0)
+                  : 0,
+                unreadByAssignee: seesAllConversations,
+              };
+            }
+            return {
+              ...c,
+              unreadCount: countMap.get(c.id) ?? 0,
+              unreadByAssignee: false,
+            };
+          });
         }
 
         // Uma busca mais nova já foi disparada: este resultado está defasado
@@ -768,6 +802,48 @@ export function useConversations(options: UseConversationsOptions = {}) {
     };
   }, [authUser, clinicId]);
 
+  // realtime: o responsável leu a conversa (admin vê a bolinha dele sumir)
+  useEffect(() => {
+    if (!authUser || !clinicId || !seesAllConversations) return;
+
+    const onRead = (payload: any) => {
+      const row = payload.new as { conversation_id?: string; user_id?: string };
+      if (!row?.conversation_id || !row.user_id) return;
+      setConversations((current) =>
+        current.some(
+          (c) =>
+            c.id === row.conversation_id &&
+            c.unreadByAssignee &&
+            c.assignedTo === row.user_id &&
+            c.unreadCount > 0,
+        )
+          ? current.map((c) =>
+              c.id === row.conversation_id ? { ...c, unreadCount: 0 } : c,
+            )
+          : current,
+      );
+    };
+
+    const filter = `clinic_id=eq.${clinicId}`;
+    const channel = supabase
+      .channel(`inbox-conversation-reads:${clinicId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "conversation_reads", filter },
+        onRead,
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "conversation_reads", filter },
+        onRead,
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [authUser, clinicId, seesAllConversations]);
+
   // inicial
   useEffect(() => {
     if (authLoading) {
@@ -838,11 +914,13 @@ export function useConversations(options: UseConversationsOptions = {}) {
               lastMessageType: preview.type ?? old.lastMessageType,
               lastMessageId: msg.id,
               lastTimestamp: msg.sent_at ?? msg.created_at ?? old.lastTimestamp,
+              // Conversa de outro atendente vista pelo admin: soma até o
+              // responsável ler, mesmo com o admin olhando
               unreadCount:
                 isInbound &&
-                !viewing &&
                 !old.inBotFlow &&
-                !isAssignedToOther(old, authUser.id)
+                (old.unreadByAssignee ||
+                  (!viewing && !isAssignedToOther(old, authUser.id)))
                   ? (old.unreadCount ?? 0) + 1
                 : (old.unreadCount ?? 0),
             };
@@ -908,6 +986,18 @@ export function useConversations(options: UseConversationsOptions = {}) {
   const markAsRead = useCallback(
     async (conversationId: string) => {
       if (!authUser) return;
+
+      // Admin abrindo a conversa de outro atendente: a leitura dele fica
+      // registrada, mas a bolinha (do responsável) continua
+      const target = conversationsRef.current.find((c) => c.id === conversationId);
+      if (target?.unreadByAssignee) {
+        const { error } = await supabase.rpc("mark_conversation_read", {
+          p_conversation_id: conversationId,
+          p_user_id: authUser.id,
+        });
+        if (error) console.warn("mark_conversation_read falhou:", error);
+        return;
+      }
 
       const marks = readMarksRef.current;
       const mark = marks.get(conversationId) ?? { pending: 0, confirmedAt: 0 };
@@ -1028,15 +1118,17 @@ export function useConversations(options: UseConversationsOptions = {}) {
     return () => clearTimeout(timer);
   }, [visibleConversations]);
 
+  // Totais: só o que quem está vendo tem para ler (a bolinha das conversas
+  // de outros atendentes, no admin, é do responsável e fica de fora)
   const totalUnreadCount = useMemo(() => {
     return visibleConversations
-      .filter((conv) => !conv.awaitingDistribution)
+      .filter((conv) => !conv.awaitingDistribution && !conv.unreadByAssignee)
       .reduce((sum, conv) => sum + (conv.unreadCount || 0), 0);
   }, [visibleConversations]);
 
   const totalUnreadOpen = useMemo(() => {
     return visibleConversations
-      .filter((conv) => conv.status === "open")
+      .filter((conv) => conv.status === "open" && !conv.unreadByAssignee)
       .reduce((sum, conv) => sum + (conv.unreadCount || 0), 0);
   }, [visibleConversations]);
 
@@ -1046,7 +1138,8 @@ export function useConversations(options: UseConversationsOptions = {}) {
         (conv) =>
           conv.status === "pending" &&
           !conv.inBotFlow &&
-          !conv.awaitingDistribution,
+          !conv.awaitingDistribution &&
+          !conv.unreadByAssignee,
       )
       .reduce((sum, conv) => sum + (conv.unreadCount || 0), 0);
   }, [visibleConversations]);

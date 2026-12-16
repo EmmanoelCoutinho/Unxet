@@ -24,6 +24,10 @@ import { InternalChatBridge } from "./components/InternalChatBridge";
 import { FloatingChatsProvider } from "./modules/floatingChats/FloatingChatsContext";
 import { FloatingChatsLayer } from "./modules/floatingChats/FloatingChatsLayer";
 import { ConversationsProvider } from "./contexts/ConversationsContext";
+import {
+  internalDockEdgeWidth,
+  useInternalDock,
+} from "./modules/internalChat/dock/dockStore";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { ConfirmDialogProvider } from "./components/ui/ConfirmDialog";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -243,6 +247,9 @@ function RoutedApp() {
   const showHeader = !authRoutes.includes(location.pathname);
   const { loading } = useAuth();
   const { subscription, loading: clinicLoading } = useClinic();
+  // A aba do chat da equipe fica em pé na borda direita: as telas deixam
+  // essa faixa livre para ela não cobrir a bolinha de não lidas e afins
+  const dockEdgeWidth = internalDockEdgeWidth(useInternalDock());
 
   // Garante que o loading não trave a tela se o usuário estiver nas telas públicas de auth.
   // Espera também a empresa: sem isso o app de uma empresa suspensa aparece
@@ -268,6 +275,15 @@ function RoutedApp() {
           showHeader
             ? "pt-16 h-dvh box-border overflow-hidden flex flex-col"
             : "min-h-screen"
+        }
+        style={
+          showHeader && dockEdgeWidth > 0
+            ? {
+                paddingRight: dockEdgeWidth,
+                // A faixa livre atrás da aba com o mesmo fundo das telas
+                backgroundColor: "rgb(var(--c-bg-white))",
+              }
+            : undefined
         }
       >
         {showHeader && <MaintenanceBanner />}

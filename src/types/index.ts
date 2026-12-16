@@ -54,6 +54,9 @@ export type Conversation = {
   lastMessageId?: string;
   lastTimestamp: string;
   unreadCount: number;
+  // Conversa de outro atendente vista pelo admin: unreadCount é o que o
+  // responsável ainda não leu (não entra nos totais de quem está vendo)
+  unreadByAssignee?: boolean;
   tags?: Tag[];
   assignedTo?: string;
   // Você foi adicionado a esta conversa por outro atendente (responde junto)

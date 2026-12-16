@@ -6,7 +6,7 @@ import { clinicIsSuspended } from "../_shared/plan.ts";
 import { BLOCKED_CONTACT_CODE, BLOCKED_CONTACT_ERROR, isContactBlocked } from "../_shared/contactBlock.ts";
 import { parseSharedContact, sharedContactText, toMetaContact } from "../_shared/contactCard.ts";
 import { loadAgentSender, signText } from "../_shared/agentSignature.ts";
-import { isConversationParticipant } from "../_shared/conversationParticipants.ts";
+import { canReplyAssignedConversation } from "../_shared/conversationParticipants.ts";
 import { loadReplyTarget, replyColumns } from "../_shared/messageReply.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -225,11 +225,16 @@ async function authorizeSendForConversation(opts) {
   }
   if (assignedUserId) {
     const isAssigned = safeStr(assignedUserId) === userId;
-    // Atendente adicionado à conversa responde junto com o responsável
-    if (!isAssigned && await isConversationParticipant(supabaseAdmin, conversationId, userId)) {
+    // Atendente adicionado à conversa responde junto com o responsável, e
+    // quem vê todas as conversas (admin, supervisor) entra sem se adicionar
+    if (!isAssigned && await canReplyAssignedConversation(supabaseAdmin, {
+      id: conversationId,
+      clinic_id: clinicId,
+      assigned_user_id: assignedUserId
+    }, userId)) {
       console.log(JSON.stringify({
         rid,
-        step: "authz_send.ok.participant",
+        step: "authz_send.ok.participant_or_supervisor",
         userId
       }, null, 2));
       return {
