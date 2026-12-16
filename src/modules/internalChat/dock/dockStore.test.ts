@@ -4,6 +4,7 @@ import {
   DOCK_GAP,
   DOCK_HANDLE_WIDTH,
   DOCK_TAB_WIDTH,
+  internalDockEdgeWidth,
   internalDockTabOffset,
   internalDockWidth,
   parseStoredDock,
@@ -64,5 +65,26 @@ describe("internalDockWidth", () => {
     expect(
       internalDockWidth({ available: true, expanded: true, hidden: false, threadId: "t1" }),
     ).toBe(DOCK_EXPANDED_WIDTH + DOCK_GAP);
+  });
+});
+
+describe("internalDockEdgeWidth", () => {
+  it("reserva a largura da aba em pé para ela não cobrir o conteúdo da tela", () => {
+    const dock = { available: true, expanded: false, hidden: false, threadId: null };
+    expect(internalDockEdgeWidth(dock)).toBe(DOCK_TAB_WIDTH);
+  });
+
+  it("com a aba fechada, reserva só a setinha", () => {
+    const dock = { available: true, expanded: false, hidden: true, threadId: null };
+    expect(internalDockEdgeWidth(dock)).toBe(DOCK_HANDLE_WIDTH);
+  });
+
+  it("não reserva nada com a janela aberta no canto nem fora da tela", () => {
+    expect(
+      internalDockEdgeWidth({ available: true, expanded: true, hidden: false, threadId: null }),
+    ).toBe(0);
+    expect(
+      internalDockEdgeWidth({ available: false, expanded: false, hidden: false, threadId: null }),
+    ).toBe(0);
   });
 });

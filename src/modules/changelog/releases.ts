@@ -78,6 +78,15 @@ export const NEXT_RELEASE: ReleaseChange[] = [
 
 const RELEASE_ENTRIES: ReleaseEntry[] = [
   {
+    date: "2026-12-16",
+    changes: [
+      {
+        kind: "fixed",
+        text: "Lista de conversas: a bolinha azul com o número de mensagens não lidas ficava escondida atrás da aba do Chat da equipe, na borda direita da tela. Agora a aba tem o seu espaço e a bolinha aparece sempre.",
+      },
+    ],
+  },
+  {
     date: "2026-12-14",
     changes: [
       {
